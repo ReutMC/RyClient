@@ -1,0 +1,8 @@
+1be1 {
+blackarua:true
+fox:false
+}
+ReutMC {
+blackarua:false
+fox:true
+}
