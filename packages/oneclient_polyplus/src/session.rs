@@ -95,7 +95,7 @@ pub(crate) fn build_socket_client() -> Result<reqwest::Client, reqwest::Error> {
         .http1_only()
         .tls_backend_rustls()
         .user_agent(format!(
-            "OneClient {} ({})",
+            "RyClient {} ({})",
             env!("CARGO_PKG_VERSION"),
             env!("CARGO_PKG_HOMEPAGE")
         ));
@@ -405,6 +405,14 @@ pub(crate) async fn login(
     client: &reqwest::Client,
     account: &MinecraftAccount,
 ) -> Result<String, PlusError> {
+    login_at(client, account, &base_url()).await
+}
+
+pub(crate) async fn login_at(
+    client: &reqwest::Client,
+    account: &MinecraftAccount,
+    backend_url: &str,
+) -> Result<String, PlusError> {
     if plus_blocked() {
         return Err(PlusError::ConsentRequired);
     }
@@ -429,7 +437,7 @@ pub(crate) async fn login(
         });
     }
 
-    let mut url = reqwest::Url::parse(&format!("{}/account/login", base_url()))?;
+    let mut url = reqwest::Url::parse(&format!("{}/account/login", backend_url.trim_end_matches('/')))?;
     url.query_pairs_mut()
         .append_pair("username", &account.username)
         .append_pair("server_id", &server_id);

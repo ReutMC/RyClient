@@ -29,6 +29,7 @@ pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 static STARTED: AtomicBool = AtomicBool::new(false);
 static SOCIAL_ALLOWED: AtomicBool = AtomicBool::new(false);
 static BASE_URL: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+static COSMETICS_BASE_URL: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
 static CLIENT: std::sync::OnceLock<Arc<PlusClient>> = std::sync::OnceLock::new();
 
 #[derive(Debug, thiserror::Error)]
@@ -241,6 +242,25 @@ pub fn base_url() -> String {
         .or_else(|| BASE_URL.read().ok().and_then(|url| url.clone()))
         .as_deref()
         .unwrap_or(constants::PLUS_BACKEND_URL)
+        .trim_end_matches('/')
+        .to_string()
+}
+
+pub fn set_cosmetics_base_url(url: &str) {
+    if let Ok(mut current) = COSMETICS_BASE_URL.write() {
+        *current = Some(url.to_string());
+    }
+}
+
+pub fn cosmetics_base_url() -> String {
+    let local = cfg!(debug_assertions)
+        .then(|| std::env::var("RYCLIENT_COSMETICS_URL").ok())
+        .flatten()
+        .filter(|url| !url.trim().is_empty());
+    local
+        .or_else(|| COSMETICS_BASE_URL.read().ok().and_then(|url| url.clone()))
+        .as_deref()
+        .unwrap_or(constants::COSMETICS_BACKEND_URL)
         .trim_end_matches('/')
         .to_string()
 }

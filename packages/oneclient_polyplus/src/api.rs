@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 use oneclient_auth::MinecraftAccount;
 
-use crate::session::{build_socket_client, login};
-use crate::{PlusError, REQUEST_TIMEOUT, base_url, plus_blocked};
+use crate::session::{build_socket_client, login, login_at};
+use crate::{PlusError, REQUEST_TIMEOUT, base_url, cosmetics_base_url, plus_blocked};
 
 pub(crate) const TOKEN_LIFETIME: Duration = Duration::from_secs(100 * 60);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
@@ -23,6 +23,8 @@ static CLIENT: LazyLock<Result<reqwest::Client, String>> =
 type CachedTokens = HashMap<(String, Uuid), (String, Instant)>;
 
 static TOKENS: LazyLock<Mutex<CachedTokens>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static COSMETIC_TOKENS: LazyLock<Mutex<CachedTokens>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
@@ -258,6 +260,23 @@ pub(crate) async fn token_for(account: &MinecraftAccount, stale: Option<&str>) -
 
 pub(crate) async fn forget_token(account: Uuid) {
     TOKENS.lock().await.retain(|(_, owner), _| *owner != account);
+    COSMETIC_TOKENS.lock().await.retain(|(_, owner), _| *owner != account);
+}
+
+async fn cosmetics_token_for(account: &MinecraftAccount, stale: Option<&str>) -> Result<String, PlusError> {
+    let base = cosmetics_base_url();
+    let key = (base.clone(), account.id);
+    let mut tokens = COSMETIC_TOKENS.lock().await;
+    if let Some((token, issued)) = tokens.get(&key)
+        && issued.elapsed() < TOKEN_LIFETIME
+        && stale != Some(token.as_str())
+    {
+        return Ok(token.clone());
+    }
+
+    let token = login_at(client()?, account, &base).await?;
+    tokens.insert(key, (token.clone(), Instant::now()));
+    Ok(token)
 }
 
 pub(crate) async fn send_authorized(
@@ -266,7 +285,7 @@ pub(crate) async fn send_authorized(
     path: &str,
     body: Option<&serde_json::Value>,
 ) -> Result<reqwest::Response, PlusError> {
-    send_to(account, method, &format!("{}{path}", base_url()), body).await
+    send_cosmetics_to(account, method, &format!("{}{path}", cosmetics_base_url()), body).await
 }
 
 pub(crate) async fn send_to(
@@ -285,6 +304,46 @@ pub(crate) async fn send_to(
     let mut stale: Option<String> = None;
     loop {
         let token = token_for(account, stale.as_deref()).await?;
+        let mut request = client()?
+            .request(method.clone(), url)
+            .timeout(REQUEST_TIMEOUT)
+            .bearer_auth(&token)
+            .header("Accept", "application/json");
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+
+        let response = request.send().await?;
+        if response.status() == StatusCode::UNAUTHORIZED && stale.is_none() {
+            stale = Some(token);
+            continue;
+        }
+        if !response.status().is_success() {
+            return Err(PlusError::Api {
+                status: response.status().as_u16(),
+                body: response.text().await.unwrap_or_default(),
+            });
+        }
+        return Ok(response);
+    }
+}
+
+pub(crate) async fn send_cosmetics_to(
+    account: &MinecraftAccount,
+    method: Method,
+    url: &str,
+    body: Option<&serde_json::Value>,
+) -> Result<reqwest::Response, PlusError> {
+    if plus_blocked() {
+        return Err(PlusError::ConsentRequired);
+    }
+    if !account.is_microsoft() {
+        return Err(PlusError::OfflineAccount);
+    }
+
+    let mut stale: Option<String> = None;
+    loop {
+        let token = cosmetics_token_for(account, stale.as_deref()).await?;
         let mut request = client()?
             .request(method.clone(), url)
             .timeout(REQUEST_TIMEOUT)
@@ -708,7 +767,7 @@ impl StoreSort {
 }
 
 pub fn asset_url(id: i32) -> String {
-    format!("{}/asset/{id}", base_url())
+    format!("{}/asset/{id}", cosmetics_base_url())
 }
 
 async fn get_public<T: DeserializeOwned>(
@@ -719,7 +778,7 @@ async fn get_public<T: DeserializeOwned>(
         return Err(PlusError::ConsentRequired);
     }
     let url = reqwest::Url::parse_with_params(
-        &format!("{}{path}", base_url()),
+        &format!("{}{path}", cosmetics_base_url()),
         query.iter().map(|(key, value)| (*key, value.as_str())),
     )?;
     let response = client()?
