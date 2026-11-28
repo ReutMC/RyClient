@@ -22,6 +22,20 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      - name: Verify checked-in build resources
+        shell: pwsh
+        run: |
+          $required = @(
+            "Cargo.lock",
+            "packages/oneclient_java/assets/java/JavaInfo.class",
+            "packages/oneclient_app/icons/64x64.png",
+            "packages/oneclient_app/icons/128x128.png"
+          )
+          foreach ($file in $required) {
+            if (!(Test-Path $file)) { throw "Required build resource is missing: $file" }
+            Write-Host "[OK] $file"
+          }
+
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
