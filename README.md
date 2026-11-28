@@ -1,27 +1,37 @@
 # RyClient
 
-**An open-source Minecraft launcher and client project.**
+**An independent, open-source Minecraft launcher and client.**
 
-RyClient is an independent project built from the source code of [Polyfrost OneClient / OneLauncher](https://github.com/Polyfrost/OneLauncher). It will maintain its own product identity, Windows-first releases, and original client-side features.
+RyClient is a separately maintained project built from the source code of [Polyfrost OneClient / OneLauncher](https://github.com/Polyfrost/OneLauncher). This repository has its own commit history and product identity; it is not a GitHub fork.
 
-## Goals
+## First targets
 
-- Windows x64 as the first release platform
-- Minecraft Java Edition 1.8.9 and 1.21.x support, subject to version-by-version validation
-- A clean, branded launcher experience
-- Mod and instance management built on the upstream foundation
-- Original RyClient features developed as separate components
+- Windows x64
+- Minecraft Java Edition 1.8.9 and 1.21.x, with per-version validation
+- A branded launcher, instance management, Java management and mod management
+- Original RyClient features developed independently
 
-## Upstream and licensing
+## Upstream, licensing and attribution
 
-The upstream OneClient/OneLauncher workspace declares **GNU GPL v3 only (GPL-3.0-only)**. RyClient must preserve applicable copyright notices, license texts, and attribution, and provide corresponding source code when distributing covered binaries. See [LICENSE](./LICENSE) and [ATTRIBUTION.md](./ATTRIBUTION.md) once the upstream source is imported.
+The upstream workspace declares **GNU GPL v3 only (GPL-3.0-only)**. RyClient retains the upstream license and attribution in [LICENSE](./LICENSE) and [ATTRIBUTION.md](./ATTRIBUTION.md). Distribution of covered binaries requires providing the corresponding source and preserving applicable notices.
 
-The Polyfrost and OneClient names, logos, artwork, and other reserved branding are not RyClient assets. RyClient will use original branding and must not imply endorsement by Polyfrost.
+Polyfrost and OneClient trademarks, logos, artwork and reserved branding are not RyClient assets. RyClient uses original branding and does not imply endorsement by Polyfrost.
 
-## Development status
+## Current status
 
-Early development. The full upstream source import, RyClient rebranding, Windows packaging, and Minecraft compatibility testing are still in progress.
+The Rust workspace, application code, database migrations, text resources and generic SVG UI icons have been imported. Windows product metadata and RyClient branding are being applied. Original binary fonts, screenshots and loader artwork were not copied; the app currently uses Windows system-font fallbacks.
 
-## Planned first milestone
+The project has not yet passed a clean Windows build or Minecraft launch test. The first validation targets are Windows x64, Minecraft 1.8.9 and selected 1.21.x releases.
 
-A Windows installer branded as RyClient, followed by tested launch profiles for Minecraft 1.8.9 and selected 1.21.x releases.
+## Build
+
+The upstream workspace targets Rust 1.97 or later.
+
+```powershell
+cargo check -p oneclient_app
+cargo build --release -p oneclient_app
+cargo install cargo-packager --locked
+cargo packager --release -p oneclient_app --formats nsis
+```
+
+The internal Rust crate names remain unchanged for compatibility with the imported workspace; the desktop product and installer are branded RyClient.

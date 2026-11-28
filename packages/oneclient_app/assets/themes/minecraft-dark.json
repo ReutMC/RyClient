@@ -1,8 +1,8 @@
 {
   "name": "Minecraft Dark",
   "radius_scale": 0,
-  "font": "Minecraft",
-  "mono_font": "Minecraft",
+  "font": "Arial",
+  "mono_font": "Consolas",
   "pixel_font_size": 10,
   "pixel_icons": true,
   "colors": {

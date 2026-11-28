@@ -5,8 +5,8 @@ fn main() {
         res.set_icon("icons/icon.ico");
 
         let version = env!("CARGO_PKG_VERSION");
-        res.set("CompanyName", "Polyfrost Inc.");
-        res.set("ProductName", "OneClient");
+        res.set("CompanyName", "ReutMC");
+        res.set("ProductName", "RyClient");
         res.set("FileDescription", "OneClient");
         res.set("LegalCopyright", "© 2026 Polyfrost Inc.");
         res.set("OriginalFilename", "oneclient_app.exe");

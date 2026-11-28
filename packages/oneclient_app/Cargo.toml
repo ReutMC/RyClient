@@ -1,6 +1,6 @@
 [package]
 name = "oneclient_app"
-description = "OneClient Freya App"
+description = "RyClient Minecraft Launcher"
 version = { workspace = true }
 license = { workspace = true }
 edition = { workspace = true }
@@ -98,23 +98,16 @@ windows = { version = "=0.62.2", features = [
 winresource = "=0.1.31"
 
 [package.metadata.packager]
-product-name = "OneClient"
-identifier = "org.polyfrost.OneClient"
+product-name = "RyClient"
+identifier = "com.reutmc.ryclient"
 category = "Game"
-publisher = "Polyfrost Inc."
-copyright = "© 2026 Polyfrost Inc."
-homepage = "https://polyfrost.org/projects/oneclient"
-long-description = "Next-generation open source Minecraft launcher"
-formats = ["nsis", "app", "dmg", "deb", "appimage"]
+publisher = "ReutMC"
+copyright = "© 2026 ReutMC; upstream notices in ATTRIBUTION.md"
+homepage = "https://github.com/ReutMC/RyClient"
+long-description = "Open-source Minecraft launcher and client by RyClient"
+formats = ["nsis"]
 binaries = [{ path = "oneclient_app", main = true }]
-icons = [
-  "icons/32x32.png",
-  "icons/64x64.png",
-  "icons/128x128.png",
-  "icons/128x128@2x.png",
-  "icons/icon.icns",
-  "icons/icon.ico",
-]
+icons = ["icons/icon.ico"]
 resources = [
   { src = "icons/generated/Assets.car", target = "Assets.car" },
   # >>> CRT_RESOURCES >>>
@@ -138,7 +131,7 @@ timestamp-url = "https://timestamp.digicert.com"
 
 [package.metadata.packager.nsis]
 preinstall-section = """
-Section "-OneClientWaitForExit"
+Section "-RyClientWaitForExit"
   ; The updater starts this installer unattended and then quits. The packager's own
   ; running-app check kills and sleeps a fixed 500 ms without confirming the exit, so
   ; give the launcher up to 10 s to close by itself first. Interactive installs skip
@@ -158,14 +151,6 @@ Section "-OneClientWaitForExit"
   ${EndIf}
 SectionEnd
 
-Section "-OneClientTauriMigration"
-  ; Stale Tauri root start-menu shortcut (this build only writes the sub-folder one).
-  Delete "$SMPROGRAMS\\${PRODUCTNAME}.lnk"
-  ; Old Tauri main binary (renamed OneClient.exe -> oneclient_app.exe). Locked while
-  ; the outdated app is running during an auto-update, so fall back to reboot removal.
-  Delete /REBOOTOK "$INSTDIR\\OneClient.exe"
-SectionEnd
-
 ; >>> VC_REDIST_SECTION >>>
 Section "-VCRedist"
   SetRegView 64
@@ -179,7 +164,7 @@ Section "-VCRedist"
   ${EndIf}
 
   ${If} $PassiveMode != 1
-    MessageBox MB_OK|MB_ICONEXCLAMATION "This build of OneClient needs the Microsoft Visual C++ Redistributable (x64) 14.40 or newer. Install it from https://aka.ms/vs/17/release/vc_redist.x64.exe, then run this installer again."
+    MessageBox MB_OK|MB_ICONEXCLAMATION "This build of RyClient needs the Microsoft Visual C++ Redistributable (x64) 14.40 or newer. Install it from https://aka.ms/vs/17/release/vc_redist.x64.exe, then run this installer again."
   ${EndIf}
 
   vcredist_done:
