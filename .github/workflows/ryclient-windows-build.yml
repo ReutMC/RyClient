@@ -1,9 +1,9 @@
-﻿name: RyClient Windows Build
+name: RyClient Windows Build
 
 on:
-  push:
+  pull_request:
     branches:
-      - "ci/ryclient-build-*"
+      - "feat/ryclient-cloudflare-cosmetics"
   workflow_dispatch:
 
 permissions:
