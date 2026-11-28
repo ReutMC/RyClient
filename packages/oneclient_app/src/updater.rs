@@ -141,6 +141,12 @@ fn can_self_update() -> bool {
 }
 
 fn check_for_update() -> anyhow::Result<Option<Update>> {
+    // RyClient must never trust the upstream OneClient signing key.
+    // Self-updates remain disabled until a RyClient-owned signing key is configured.
+    if UPDATER_PUBKEY.is_empty() {
+        tracing::info!("RyClient updater is not configured yet");
+        return Ok(None);
+    }
     let current = env!("CARGO_PKG_VERSION").parse()?;
     let config = Config {
         endpoints: vec![UPDATER_ENDPOINT.parse()?],
