@@ -1,14 +1,14 @@
 {
-  "name": "RyGlass Dark",
+  "name": "RyClient Dark",
   "colors": {
     "light": false,
-    "page": "#11171C",
-    "page_elevated": "#151C22",
-    "card": "#1A2229",
-    "component": "#1A2229",
-    "border": "#FFFFFF1A",
-    "text": "#D5DBFF",
-    "text_secondary": "#757883",
-    "accent": "#2B4BFF"
+    "page": "#080D14",
+    "page_elevated": "#0D1520",
+    "card": "#111D2B",
+    "component": "#162538",
+    "border": "#B9DFFF24",
+    "text": "#EAF6FF",
+    "text_secondary": "#91A9BF",
+    "accent": "#65C8FF"
   }
 }
