@@ -54,8 +54,35 @@ jobs:
         shell: pwsh
         run: cargo build --release --locked -p oneclient_app
 
-      - name: Create NSIS installer (optional)
-        continue-on-error: true
+      - name: Stage app-local Microsoft C++ runtime
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          if (!(Test-Path $vswhere)) { throw "Visual Studio locator was not found on this runner." }
+          $vsInstall = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vsInstall) { throw "Visual Studio C++ build tools were not found." }
+
+          $redistRoot = Join-Path $vsInstall "VC\Redist\MSVC"
+          $crtDirs = Get-ChildItem $redistRoot -Directory -ErrorAction Stop |
+            Sort-Object Name -Descending |
+            ForEach-Object { Join-Path $_.FullName "x64\Microsoft.VC143.CRT" } |
+            Where-Object { Test-Path $_ }
+          $crtDir = $crtDirs | Select-Object -First 1
+          if (!$crtDir) { throw "The x64 Microsoft.VC143.CRT redistributable folder was not found." }
+
+          $runtimeDir = "packages/oneclient_app/runtime"
+          if (Test-Path $runtimeDir) { Remove-Item $runtimeDir -Recurse -Force }
+          New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null
+          $runtimeDlls = Get-ChildItem $crtDir -Filter "*.dll"
+          $required = @("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+          foreach ($name in $required) {
+            if (!(Test-Path (Join-Path $crtDir $name))) { throw "Required Microsoft runtime DLL is missing: $name" }
+          }
+          Copy-Item $runtimeDlls.FullName -Destination $runtimeDir -Force
+          Write-Host "Bundled Microsoft C++ runtime from $crtDir"
+          Get-ChildItem $runtimeDir | ForEach-Object { Write-Host "[OK] $($_.Name)" }
+
+      - name: Create NSIS installer
         shell: pwsh
         run: |
           cargo install cargo-packager --locked
@@ -63,12 +90,27 @@ jobs:
           cargo packager --release -p oneclient_app --formats nsis
           if ($LASTEXITCODE -ne 0) { throw "NSIS packaging failed" }
 
+      - name: Prepare portable Windows bundle
+        shell: pwsh
+        run: |
+          $portable = "target/release/portable"
+          if (Test-Path $portable) { Remove-Item $portable -Recurse -Force }
+          New-Item -ItemType Directory -Path $portable -Force | Out-Null
+          Copy-Item "target/release/oneclient_app.exe" $portable
+          Copy-Item "packages/oneclient_app/runtime/*.dll" $portable
+          foreach ($name in @("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")) {
+            if (!(Test-Path (Join-Path $portable $name))) { throw "Portable bundle is missing $name" }
+          }
+          $installer = Get-ChildItem "target/release" -Filter "*-setup.exe" | Select-Object -First 1
+          if (!$installer) { throw "The NSIS installer was not generated in target/release." }
+          Write-Host "[OK] Portable bundle and installer staged."
+
       - name: Upload Windows build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: RyClient-Windows-x64-${{ github.sha }}
           path: |
-            target/release/oneclient_app.exe
-            target/release/bundle/nsis/*.exe
+            target/release/portable/*
+            target/release/*-setup.exe
           if-no-files-found: error
           retention-days: 14
