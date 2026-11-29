@@ -10,7 +10,7 @@ The GitHub Actions workflow `RyClient Minecraft Mods` checks out pinned upstream
 - **NameTags** — player/entity nametag renderer, rebranded as RyClient NameTags and using the RyClient cyan accent.
 - **Cosmetics** — PolyPlus's in-game cosmetics renderer and wardrobe features, rebranded as RyClient Cosmetics.
 
-The workflow applies `branding/apply-branding.py`, runs each upstream Gradle `check` and `buildAndCollect` tasks, then uploads separate JAR artifacts.
+The workflow applies `branding/apply-branding.py`, runs each upstream Gradle `check` and `buildAndCollect` tasks, uploads per-mod JAR artifacts, and packages them together as `ryclient-in-game-mods.zip`.
 
 ## Compatibility and licensing
 
