@@ -88,7 +88,7 @@ jobs:
           mapfile -t jars < <(find upstream -type f -path "*/build/libs/*.jar" -name "*+1.8.9*.jar" ! -name "*-sources.jar" ! -name "*-dev.jar")
           if [ "${#jars[@]}" -ne 1 ]; then
             echo "Expected exactly one Minecraft 1.8.9 JAR; found ${#jars[@]}:"
-            printf '%s\\n' "${jars[@]}"
+            printf '%s\n' "${jars[@]}"
             exit 1
           fi
           cp "${jars[0]}" "dist/1.8.9/"
