@@ -257,7 +257,10 @@ def patch_polyplus(project: Path) -> None:
     main_config = project / "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt"
     replace(main_config,
             '"${PolyPlusConstants.NAME} (OneClient)"',
-            '"${PolyPlusConstants.NAME}"')
+            '"${PolyPlusConstants.NAME}"', required=False)
+    replace(main_config,
+            '"${PolyPlusConstants.NAME} (RyClient)"',
+            '"${PolyPlusConstants.NAME}"', required=False)
     replace(main_config,
             "The URL used for the RyClient API. Only change if you know what you're doing.",
             "The URL used for online services. Only change if you know what you're doing.",
