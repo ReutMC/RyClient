@@ -33,18 +33,32 @@ def replace(path: Path, old: str, new: str, *, required: bool = True) -> None:
 
 
 def brand_text(value: str) -> str:
+    # Preserve Kotlin string-template expressions such as ${PolyPlusConstants.NAME}.
+    # They are code references inside strings, not user-visible text.
+    templates: list[str] = []
+
+    def preserve(match: re.Match[str]) -> str:
+        templates.append(match.group(0))
+        return f"RYCLIENTTEMPLATE{len(templates) - 1}TOKEN"
+
+    value = re.sub(r"\\$\\{[^}]+\\}|\\$[A-Za-z_][A-Za-z0-9_.]*", preserve, value)
+
     # Keep translation keys, resource identifiers, and protocol IDs stable.
-    # These are not labels shown to players and changing them can break lookups.
     if (
         "://" in value
         or value.startswith(("/assets/", "assets/", "polyplus.", "oneclient:"))
         or (re.fullmatch(r"[A-Za-z][A-Za-z0-9_.:/-]*", value) and any(mark in value for mark in (".", ":", "/")))
     ):
-        return value
-    return (value
-            .replace("ONECLIENT", "RYCLIENT")
-            .replace("OneClient", "RyClient")
-            .replace("PolyPlus", "RyClient"))
+        result = value
+    else:
+        result = (value
+                  .replace("ONECLIENT", "RYCLIENT")
+                  .replace("OneClient", "RyClient")
+                  .replace("PolyPlus", "RyClient"))
+
+    for index, template in enumerate(templates):
+        result = result.replace(f"RYCLIENTTEMPLATE{index}TOKEN", template)
+    return result
 
 
 def patch_source_strings(project: Path, relative_paths: list[str]) -> None:
@@ -177,24 +191,6 @@ def patch_polyplus(project: Path) -> None:
             'mod.name = "PolyPlus"', 'mod.name = "RyClient"')
     replace(project / "settings.gradle.kts",
             'rootProject.name = "PolyPlus"', 'rootProject.name = "RyClient"')
-
-    # Stonecutter's generated 1.8.9 source references the branded constants
-    # object name. Keep the upstream object for binary/source compatibility and
-    # provide a RyClient-named facade for generated source.
-    ry_constants = project / "src/main/kotlin/org/polyfrost/polyplus/RyClientConstants.kt"
-    write(ry_constants, """package org.polyfrost.polyplus
-
-object RyClientConstants {
-    const val ID = PolyPlusConstants.ID
-    const val NAME = "RyClient"
-    const val LOADER = PolyPlusConstants.LOADER
-    const val DISCORD_URL = PolyPlusConstants.DISCORD_URL
-    val IS_DEV_ENV get() = PolyPlusConstants.IS_DEV_ENV
-    val IS_TESTER get() = PolyPlusConstants.IS_TESTER
-    val VERSION get() = PolyPlusConstants.VERSION
-    val MINECRAFT_VERSION get() = PolyPlusConstants.MINECRAFT_VERSION
-}
-""")
 
     # Keep OneClient/PolyPlus loader IDs and Java/Kotlin packages for compatibility,
     # but rename all player-visible product text.
