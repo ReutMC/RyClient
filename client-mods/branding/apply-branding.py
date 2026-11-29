@@ -351,6 +351,7 @@ object RyClientCosmeticsAuth {
         "src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CosmeticStore.kt",
         "src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/BundleCatalog.kt",
         "src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/outfits/OutfitApi.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/gui/CoverImageCache.kt",
     ]
     for relative in cosmetics_api_files:
         path = project / relative
@@ -360,6 +361,14 @@ object RyClientCosmeticsAuth {
             write(path, updated)
 
     # Route authorized requests to the Worker with its separate Mojang-verified token.
+    outfit_api = project / "src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/outfits/OutfitApi.kt"
+    replace(
+        outfit_api,
+        "import org.polyfrost.polyplus.client.cosmetics.MojangSkinException",
+        "import org.polyfrost.polyplus.client.cosmetics.MojangSkinException\n"
+        "import org.polyfrost.polyplus.client.cosmetics.RyClientCosmeticsAuth",
+    )
+
     http_utils = project / "src/main/kotlin/org/polyfrost/polyplus/client/network/http/utils.kt"
     replace(
         http_utils,
