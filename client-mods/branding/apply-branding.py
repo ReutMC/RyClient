@@ -145,6 +145,15 @@ def patch_polyplus(project: Path) -> None:
     replace(project / "build.gradle.kts", '"mod_description" to "The PolyPlus companion mod for OneClient"', '"mod_description" to "RyClient in-game features and cosmetics"', required=False)
     replace(project / "build.gradle.kts", '"mod_description" to "The PolyPlus companion mod for OneClient."', '"mod_description" to "RyClient in-game features and cosmetics"', required=False)
 
+    readme = project / "README.md"
+    if readme.exists():
+        source = readme.read_text(encoding="utf-8")
+        source = source.replace("# PolyPlus", "# RyClient")
+        source = source.replace("PolyPlus is the companion mod for OneClient.", "RyClient adds in-game social and cosmetic features.")
+        source = source.replace("OneClient's online features", "RyClient's online features")
+        source = source.replace("OneClient mods", "RyClient mods")
+        write(readme, source)
+
     resources = project / "src/main/resources/assets/polyplus"
     write(resources / "brand/oneclient.svg", WORDMARK)
     write(resources / "mainmenu/logo.svg", MARK.replace("#00BFFF", "#FFFFFF"))
