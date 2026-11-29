@@ -105,6 +105,33 @@ jobs:
           if (!$installer) { throw "The NSIS installer was not generated in target/release." }
           Write-Host "[OK] Portable bundle and installer staged."
 
+      - name: Smoke-test packaged RyClient startup
+        shell: pwsh
+        run: |
+          $exe = Join-Path (Resolve-Path "target/release/portable").Path "oneclient_app.exe"
+          $diagnostic = Join-Path $env:TEMP "RyClient-startup.log"
+          if (Test-Path $diagnostic) { Remove-Item $diagnostic -Force }
+
+          $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+          Start-Sleep -Seconds 8
+          $process.Refresh()
+
+          if ($process.HasExited) {
+            Write-Host "RyClient exited during the startup smoke test. Exit code: $($process.ExitCode)"
+            if (Test-Path $diagnostic) {
+              Write-Host "--- RyClient startup diagnostics ---"
+              Get-Content $diagnostic
+            } else {
+              Write-Host "No startup diagnostic file was created."
+            }
+            Get-WinEvent -FilterHashtable @{ LogName = "Application"; StartTime = (Get-Date).AddMinutes(-3) } -MaxEvents 20 -ErrorAction SilentlyContinue |
+              Where-Object { $_.ProviderName -in @("Application Error", "Windows Error Reporting", ".NET Runtime") } |
+              Format-List TimeCreated, ProviderName, Id, Message
+            throw "RyClient did not remain running for 8 seconds."
+          }
+
+          Write-Host "RyClient remained running for 8 seconds (startup smoke test passed)."
+          Stop-Process -Id $process.Id -Force
       - name: Upload Windows build artifacts
         uses: actions/upload-artifact@v4
         with:
