@@ -360,6 +360,16 @@ object RyClientCosmeticsAuth {
         if updated != original:
             write(path, updated)
 
+    # CoverImageCache is in the gui package, not the cosmetics package.
+    # It uses the Worker URL directly and therefore needs an explicit import.
+    cover_cache = project / "src/main/kotlin/org/polyfrost/polyplus/client/gui/CoverImageCache.kt"
+    replace(
+        cover_cache,
+        "package org.polyfrost.polyplus.client.gui\\n",
+        "package org.polyfrost.polyplus.client.gui\\n\\n"
+        "import org.polyfrost.polyplus.client.cosmetics.RyClientCosmeticsAuth\\n",
+    )
+
     # Route authorized requests to the Worker with its separate Mojang-verified token.
     outfit_api = project / "src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/outfits/OutfitApi.kt"
     replace(
