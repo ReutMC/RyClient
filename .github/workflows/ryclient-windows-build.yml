@@ -1,0 +1,208 @@
+name: RyClient Windows Build
+
+on:
+  pull_request:
+    branches:
+      - "feat/ryclient-cloudflare-cosmetics"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ryclient-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    name: Build RyClient (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Verify checked-in build resources
+        shell: pwsh
+        run: |
+          $required = @(
+            "Cargo.lock",
+            "packages/oneclient_java/assets/java/JavaInfo.class",
+            "packages/oneclient_app/icons/64x64.png",
+            "packages/oneclient_app/icons/128x128.png"
+          )
+          foreach ($file in $required) {
+            if (!(Test-Path $file)) { throw "Required build resource is missing: $file" }
+            Write-Host "[OK] $file"
+          }
+
+      - name: Validate embedded PNG integrity
+        shell: pwsh
+        run: |
+          $validator = @'
+          import binascii
+          import struct
+          import zlib
+          from pathlib import Path
+
+          resources = {
+              "packages/oneclient_app/icons/64x64.png": (64, 64),
+              "packages/oneclient_app/icons/128x128.png": (128, 128),
+          }
+
+          for filename, expected_size in resources.items():
+              data = Path(filename).read_bytes()
+              if data[:8] != b"\x89PNG\r\n\x1a\n":
+                  raise SystemExit(f"{filename}: invalid PNG signature")
+
+              offset = 8
+              idat = bytearray()
+              actual_size = None
+              saw_iend = False
+              while offset < len(data):
+                  if offset + 12 > len(data):
+                      raise SystemExit(f"{filename}: truncated PNG chunk")
+                  length = struct.unpack(">I", data[offset:offset + 4])[0]
+                  kind = data[offset + 4:offset + 8]
+                  end = offset + 12 + length
+                  if end > len(data):
+                      raise SystemExit(f"{filename}: truncated {kind!r} chunk")
+                  payload = data[offset + 8:offset + 8 + length]
+                  stored_crc = struct.unpack(">I", data[offset + 8 + length:end])[0]
+                  actual_crc = binascii.crc32(kind + payload) & 0xffffffff
+                  if stored_crc != actual_crc:
+                      raise SystemExit(f"{filename}: CRC mismatch in {kind.decode('ascii', 'replace')}")
+                  if kind == b"IHDR":
+                      actual_size = struct.unpack(">II", payload[:8])
+                  elif kind == b"IDAT":
+                      idat.extend(payload)
+                  elif kind == b"IEND":
+                      if length != 0 or end != len(data):
+                          raise SystemExit(f"{filename}: invalid IEND/trailing bytes")
+                      saw_iend = True
+                  offset = end
+                  if saw_iend:
+                      break
+
+              if actual_size != expected_size:
+                  raise SystemExit(f"{filename}: expected {expected_size}, got {actual_size}")
+              if not saw_iend or not idat:
+                  raise SystemExit(f"{filename}: missing IDAT or IEND")
+              try:
+                  zlib.decompress(idat)
+              except zlib.error as error:
+                  raise SystemExit(f"{filename}: invalid compressed image data: {error}")
+              print(f"[OK] {filename}: {actual_size[0]}x{actual_size[1]}, PNG stream and CRCs valid")
+          '@
+          $validator | python -
+          if ($LASTEXITCODE -ne 0) { throw "Embedded PNG validation failed." }
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Verify OneClient workspace
+        shell: pwsh
+        run: |
+          if (!(Test-Path "Cargo.toml")) { throw "Root Cargo.toml was not found." }
+          if (!(Test-Path "packages/oneclient_app/Cargo.toml")) { throw "packages/oneclient_app/Cargo.toml was not found." }
+          cargo --version
+          rustc --version
+
+      - name: Test embedded icons with the app image decoder
+        shell: pwsh
+        run: cargo test --release --locked -p oneclient_app --test icon_assets
+
+      - name: Build RyClient
+        shell: pwsh
+        run: cargo build --release --locked -p oneclient_app
+
+      - name: Stage app-local Microsoft C++ runtime
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          if (!(Test-Path $vswhere)) { throw "Visual Studio locator was not found on this runner." }
+          $vsInstall = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vsInstall) { throw "Visual Studio C++ build tools were not found." }
+
+          $redistRoot = Join-Path $vsInstall "VC\Redist\MSVC"
+          $crtDirs = Get-ChildItem $redistRoot -Directory -ErrorAction Stop |
+            Sort-Object Name -Descending |
+            ForEach-Object { Join-Path $_.FullName "x64\Microsoft.VC143.CRT" } |
+            Where-Object { Test-Path $_ }
+          $crtDir = $crtDirs | Select-Object -First 1
+          if (!$crtDir) { throw "The x64 Microsoft.VC143.CRT redistributable folder was not found." }
+
+          $runtimeDir = "packages/oneclient_app/runtime"
+          if (Test-Path $runtimeDir) { Remove-Item $runtimeDir -Recurse -Force }
+          New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null
+          $runtimeDlls = Get-ChildItem $crtDir -Filter "*.dll"
+          $required = @("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+          foreach ($name in $required) {
+            if (!(Test-Path (Join-Path $crtDir $name))) { throw "Required Microsoft runtime DLL is missing: $name" }
+          }
+          Copy-Item $runtimeDlls.FullName -Destination $runtimeDir -Force
+          Write-Host "Bundled Microsoft C++ runtime from $crtDir"
+          Get-ChildItem $runtimeDir | ForEach-Object { Write-Host "[OK] $($_.Name)" }
+
+      - name: Create NSIS installer
+        shell: pwsh
+        run: |
+          cargo install cargo-packager --locked
+          if ($LASTEXITCODE -ne 0) { throw "cargo-packager installation failed" }
+          cargo packager --release -p oneclient_app --formats nsis
+          if ($LASTEXITCODE -ne 0) { throw "NSIS packaging failed" }
+
+      - name: Prepare portable Windows bundle
+        shell: pwsh
+        run: |
+          $portable = "target/release/portable"
+          if (Test-Path $portable) { Remove-Item $portable -Recurse -Force }
+          New-Item -ItemType Directory -Path $portable -Force | Out-Null
+          Copy-Item "target/release/oneclient_app.exe" $portable
+          Copy-Item "packages/oneclient_app/runtime/*.dll" $portable
+          foreach ($name in @("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")) {
+            if (!(Test-Path (Join-Path $portable $name))) { throw "Portable bundle is missing $name" }
+          }
+          $installer = Get-ChildItem "target/release" -Filter "*-setup.exe" | Select-Object -First 1
+          if (!$installer) { throw "The NSIS installer was not generated in target/release." }
+          Write-Host "[OK] Portable bundle and installer staged."
+
+      - name: Smoke-test packaged RyClient startup
+        shell: pwsh
+        run: |
+          $exe = Join-Path (Resolve-Path "target/release/portable").Path "oneclient_app.exe"
+          $diagnostic = Join-Path $env:TEMP "RyClient-startup.log"
+          if (Test-Path $diagnostic) { Remove-Item $diagnostic -Force }
+
+          $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+          Start-Sleep -Seconds 8
+          $process.Refresh()
+
+          if ($process.HasExited) {
+            Write-Host "RyClient exited during the startup smoke test. Exit code: $($process.ExitCode)"
+            if (Test-Path $diagnostic) {
+              Write-Host "--- RyClient startup diagnostics ---"
+              Get-Content $diagnostic
+            } else {
+              Write-Host "No startup diagnostic file was created."
+            }
+            Get-WinEvent -FilterHashtable @{ LogName = "Application"; StartTime = (Get-Date).AddMinutes(-3) } -MaxEvents 20 -ErrorAction SilentlyContinue |
+              Where-Object { $_.ProviderName -in @("Application Error", "Windows Error Reporting", ".NET Runtime") } |
+              Format-List TimeCreated, ProviderName, Id, Message
+            throw "RyClient did not remain running for 8 seconds."
+          }
+
+          Write-Host "RyClient remained running for 8 seconds (startup smoke test passed)."
+          Stop-Process -Id $process.Id -Force
+      - name: Upload Windows build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: RyClient-Windows-x64-${{ github.sha }}
+          path: |
+            target/release/portable/*
+            target/release/*-setup.exe
+          if-no-files-found: error
+          retention-days: 14
