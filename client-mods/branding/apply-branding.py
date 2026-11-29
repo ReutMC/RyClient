@@ -33,7 +33,13 @@ def replace(path: Path, old: str, new: str, *, required: bool = True) -> None:
 
 
 def brand_text(value: str) -> str:
-    if "://" in value or value.startswith(("/assets/", "assets/")):
+    # Keep translation keys, resource identifiers, and protocol IDs stable.
+    # These are not labels shown to players and changing them can break lookups.
+    if (
+        "://" in value
+        or value.startswith(("/assets/", "assets/", "polyplus.", "oneclient:"))
+        or (re.fullmatch(r"[A-Za-z][A-Za-z0-9_.:/-]*", value) and any(mark in value for mark in (".", ":", "/")))
+    ):
         return value
     return (value
             .replace("ONECLIENT", "RYCLIENT")
