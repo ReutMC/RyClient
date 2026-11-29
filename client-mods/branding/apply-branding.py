@@ -177,9 +177,29 @@ def patch_polyplus(project: Path) -> None:
     constants = project / "src/main/kotlin/org/polyfrost/polyplus/PolyPlusConstants.kt"
     replace(constants, 'const val NAME = "PolyPlus"', 'const val NAME = "RyClient"', required=False)
 
-    ui_sources = [
+    # Rebrand every player-facing source area. Network protocol classes and server API
+    # adapters are excluded because their identifiers must remain compatible.
+    ui_sources = []
+    client_root = project / "src/main/kotlin/org/polyfrost/polyplus/client"
+    for folder in [
+        client_root / "gui",
+        client_root / "status",
+        client_root / "features",
+        client_root / "featured",
+        client_root / "legal",
+        client_root / "launcher",
+        client_root / "lobby",
+        client_root / "privacy",
+        client_root / "party",
+        client_root / "social",
+    ]:
+        if folder.exists():
+            for source in list(folder.rglob("*.kt")) + list(folder.rglob("*.java")):
+                if "network" in source.parts or "serverapi" in source.parts:
+                    continue
+                ui_sources.append(source.relative_to(project).as_posix())
+    ui_sources.extend([
         "src/main/kotlin/org/polyfrost/polyplus/client/OneClientWindowTitle.kt",
-        "src/main/kotlin/org/polyfrost/polyplus/privacy/LauncherEnvironment.kt",
         "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt",
         "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusCosmeticsConfig.kt",
         "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusMainMenuConfig.kt",
@@ -187,22 +207,21 @@ def patch_polyplus(project: Path) -> None:
         "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusPartyConfig.kt",
         "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusPauseConfig.kt",
         "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusLobbyConfig.kt",
-        "src/main/kotlin/org/polyfrost/polyplus/client/gui/ClientWatermark.kt",
-        "src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt",
-        "src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt",
-        "src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOneConfigIntegration.kt",
-        "src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/MenuChrome.kt",
-        "src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyChrome.kt",
-        "src/main/kotlin/org/polyfrost/polyplus/client/gui/pausescreen/OneClientPauseScreen.kt",
-        "src/main/kotlin/org/polyfrost/polyplus/client/gui/VanillaMenuButton.kt",
-        "src/main/kotlin/org/polyfrost/polyplus/client/gui/screens/settings/OneClientSettingsPages.kt",
-    ]
-    patch_source_strings(project, ui_sources)
+        "src/main/kotlin/org/polyfrost/polyplus/privacy/LauncherEnvironment.kt",
+    ])
+    patch_source_strings(project, sorted(set(ui_sources)))
     patch_language(project)
 
     # New and old marker values are both accepted during launcher migration.
     environment = project / "src/main/kotlin/org/polyfrost/polyplus/privacy/LauncherEnvironment.kt"
     replace(environment, '"oneclient" -> true', '"ryclient", "oneclient" -> true', required=False)
+
+    # The SVG is referenced from several GUI screens; update every resource reference.
+    for source in list((project / "src/main/kotlin").rglob("*.kt")) + list((project / "src/main/java").rglob("*.java")):
+        original = source.read_text(encoding="utf-8")
+        changed = original.replace("oneclient.svg", "ryclient.svg")
+        if changed != original:
+            write(source, changed)
 
     # Replace the old asset path with a RyClient-named path.
     watermark = project / "src/main/kotlin/org/polyfrost/polyplus/client/gui/ClientWatermark.kt"
