@@ -76,7 +76,7 @@ jobs:
         working-directory: upstream
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace ":\${{ matrix.gradle_project }}:check" ":\${{ matrix.gradle_project }}:buildAndCollect"
+          ./gradlew --no-daemon --stacktrace ":${{ matrix.gradle_project }}:check" ":${{ matrix.gradle_project }}:buildAndCollect"
 
       - name: Collect the Minecraft 1.8.9 JAR
         shell: bash
