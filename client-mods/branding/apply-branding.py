@@ -1,20 +1,17 @@
 #!/usr/bin/env python3
-"""Apply RyClient branding to pinned upstream Minecraft client mods.
-
-Upstream project code is fetched at fixed commit SHAs by GitHub Actions.
-Internal mod IDs, packages, mixin names and service identifiers are deliberately
-kept intact for compatibility; only displayed product branding and visual assets
-are changed. Original GPL notices and LICENSE files remain in each project.
-"""
+"""Apply reproducible RyClient branding to pinned upstream Minecraft client mods."""
 from __future__ import annotations
 
 import argparse
+import json
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 MARK = (ROOT / "ryclient-mark.svg").read_text(encoding="utf-8")
+ICON = (ROOT / "ryclient-icon.svg").read_text(encoding="utf-8")
 WORDMARK = (ROOT / "ryclient-wordmark.svg").read_text(encoding="utf-8")
+STARTUP_WORDMARK = (ROOT / "ryclient-startup-word.svg").read_text(encoding="utf-8")
 
 
 def write(path: Path, content: str) -> None:
@@ -28,51 +25,117 @@ def replace(path: Path, old: str, new: str, *, required: bool = True) -> None:
     text = path.read_text(encoding="utf-8")
     if old not in text:
         if new in text:
-            return  # idempotent
+            return
         if required:
             raise RuntimeError(f"Expected branding marker not found in {path}: {old!r}")
         return
     write(path, text.replace(old, new))
 
 
-def generate_icon(project: Path) -> None:
+def brand_text(value: str) -> str:
+    if "://" in value or value.startswith(("/assets/", "assets/")):
+        return value
+    return (value
+            .replace("ONECLIENT", "RYCLIENT")
+            .replace("OneClient", "RyClient")
+            .replace("PolyPlus", "RyClient"))
+
+
+def patch_source_strings(project: Path, relative_paths: list[str]) -> None:
+    for relative in relative_paths:
+        path = project / relative
+        if not path.is_file():
+            raise FileNotFoundError(path)
+        original = path.read_text(encoding="utf-8")
+        updated = re.sub(
+            r'"((?:\\.|[^"\\])*)"',
+            lambda match: '"' + brand_text(match.group(1)) + '"',
+            original,
+        )
+        if updated != original:
+            write(path, updated)
+
+
+def patch_language(project: Path) -> None:
+    path = project / "src/main/resources/assets/polyplus/lang/en_us.json"
+    if not path.is_file():
+        raise FileNotFoundError(path)
+
+    def rewrite(value):
+        if isinstance(value, str):
+            return brand_text(value)
+        if isinstance(value, list):
+            return [rewrite(item) for item in value]
+        if isinstance(value, dict):
+            # Translation IDs are implementation keys; only visible values change.
+            return {key: rewrite(item) for key, item in value.items()}
+        return value
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    write(path, json.dumps(rewrite(data), ensure_ascii=False, indent=2) + "\n")
+
+
+def render_svg(svg: str, target: Path, width: int, height: int) -> None:
     import cairosvg
 
-    icon_svg = (ROOT / "ryclient-icon.svg").read_text(encoding="utf-8")
-    target = project / "src/main/resources/icon.png"
     target.parent.mkdir(parents=True, exist_ok=True)
     cairosvg.svg2png(
-        bytestring=icon_svg.encode("utf-8"),
+        bytestring=svg.encode("utf-8"),
         write_to=str(target),
-        output_width=128,
-        output_height=128,
+        output_width=width,
+        output_height=height,
     )
+
+
+def generate_icon(project: Path) -> None:
+    render_svg(ICON, project / "src/main/resources/icon.png", 128, 128)
 
 
 def patch_oneclient(project: Path) -> None:
     replace(project / "stonecutter.properties.toml",
-            'mod.name = "OneClient"', 'mod.name = "RyClient"')
+            'mod.name = "OneClient"', 'mod.name = "RyClient Classic Menu"')
     replace(project / "settings.gradle.kts",
-            'rootProject.name = "OneClient"', 'rootProject.name = "RyClient"')
-    replace(project / "src/main/kotlin/org/polyfrost/oneclient/OneClientConfig.kt",
-            '"OneClient",', '"RyClient",')
+            'rootProject.name = "OneClient"', 'rootProject.name = "RyClient Classic Menu"')
+
+    # Keep the old config filename and mod ID so existing profiles and mixins
+    # continue to load; the visible config name is RyClient.
+    config = project / "src/main/kotlin/org/polyfrost/oneclient/OneClientConfig.kt"
+    replace(config, '"OneClient",', '"RyClient",')
+    replace(config,
+            "instead of the OneClient main menu.",
+            "instead of the RyClient main menu.",
+            required=False)
+
+    assets_root = project / "src/main/resources/assets"
+    old_assets = assets_root / "oneclient"
+    new_assets = assets_root / "ryclient"
+    if old_assets.exists() and not new_assets.exists():
+        old_assets.rename(new_assets)
+    elif old_assets.exists() and new_assets.exists():
+        raise RuntimeError("Both legacy and RyClient OneClient asset directories exist")
+
     screen = project / "src/main/kotlin/org/polyfrost/oneclient/gui/OneClientMenuScreen.kt"
-    replace(screen, '"ONECLIENT"', '"RYCLIENT"')
-    replace(screen, 'append("ONECLIENT")', 'append("RYCLIENT")')
-    replace(project / "src/main/kotlin/org/polyfrost/oneclient/gui/MenuBackgroundPass.kt",
-            "Color(0xFF1878F1)", "Color(0xFF00BFFF)", required=False)
-    replace(project / "build.gradle.kts",
+    replace(screen, '"assets/oneclient/mainmenu/"', '"assets/ryclient/mainmenu/"')
+    patch_source_strings(project, [
+        "src/main/kotlin/org/polyfrost/oneclient/OneClientConfig.kt",
+        "src/main/kotlin/org/polyfrost/oneclient/gui/OneClientMenuScreen.kt",
+    ])
+
+    build = project / "build.gradle.kts"
+    replace(build,
             '"The OneClient main menu, without the rest of PolyPlus"',
-            '"The RyClient main menu"', required=False)
+            '"The RyClient classic main menu"',
+            required=False)
+
     readme = project / "README.md"
     if readme.exists():
         source = readme.read_text(encoding="utf-8")
-        source = source.replace("OneClient", "RyClient")
+        source = source.replace("ONECLIENT", "RYCLIENT").replace("OneClient", "RyClient")
         write(readme, source)
 
-    assets = project / "src/main/resources/assets/oneclient/mainmenu"
-    write(assets / "logo.svg", MARK.replace("#00BFFF", "#FFFFFF"))
-    write(assets / "footer-logo.svg", MARK.replace('viewBox="0 0 128 128"', 'viewBox="0 0 128 128"'))
+    assets = new_assets / "mainmenu"
+    write(assets / "logo.svg", MARK)
+    write(assets / "footer-logo.svg", MARK)
     generate_icon(project)
 
 
@@ -81,30 +144,25 @@ def patch_polynametag(project: Path) -> None:
             'mod.name = "PolyNametag"', 'mod.name = "RyClient NameTags"')
     replace(project / "settings.gradle.kts",
             'rootProject.name = "PolyNametag"', 'rootProject.name = "RyClient NameTags"')
+
     config = project / "src/main/kotlin/org/polyfrost/polynametag/client/PolyNametagConfig.kt"
-    replace(config, "PolyColor(0x3F000000)", "PolyColor(0x9900BFFF.toInt())")
     replace(config,
-            '"PolyNametag",',
-            '"RyClient NameTags",',
-            required=False)
+            "PolyColor(0x3F000000)",
+            "PolyColor(0x9900BFFF.toInt())")
 
-    constants = project / "src/main/kotlin/org/polyfrost/polynametag/PolyNametagConstants.kt"
-    replace(constants, 'const val NAME = "@MOD_NAME@"',
-            'const val NAME = "@MOD_NAME@"', required=False)
-
-    resources = project / "src/main/resources"
-    icon = resources / "assets/polynametag/polynametag_dark.svg"
-    write(icon, MARK)
-    metadata = resources / "fabric.mod.json"
+    metadata = project / "src/main/resources/fabric.mod.json"
     replace(metadata, '"description": ""',
-            '"description": "RyClient-styled player and entity nametags."')
-    replace(metadata, '"authors": [\n\t\t"Polyfrost"\n\t],',
-            '"authors": [\n\t\t"Polyfrost",\n\t\t"RyClient contributors"\n\t],',
-            required=False)
+            '"description": "RyClient player and entity NameTags with the RyClient cyan accent."')
+
     readme = project / "README.md"
     if readme.exists():
-        replace(readme, "# PolyNametag", "# RyClient NameTags", required=False)
-        replace(readme, "PolyNametag restyles", "RyClient NameTags restyles", required=False)
+        source = readme.read_text(encoding="utf-8")
+        source = source.replace("# PolyNametag", "# RyClient NameTags")
+        source = source.replace("PolyNametag", "RyClient NameTags")
+        write(readme, source)
+
+    icon = project / "src/main/resources/assets/polynametag/polynametag_dark.svg"
+    write(icon, MARK)
     generate_icon(project)
 
 
@@ -113,65 +171,105 @@ def patch_polyplus(project: Path) -> None:
             'mod.name = "PolyPlus"', 'mod.name = "RyClient"')
     replace(project / "settings.gradle.kts",
             'rootProject.name = "PolyPlus"', 'rootProject.name = "RyClient"')
+
+    # Keep OneClient/PolyPlus loader IDs and Java/Kotlin packages for compatibility,
+    # but rename all player-visible product text.
     constants = project / "src/main/kotlin/org/polyfrost/polyplus/PolyPlusConstants.kt"
-    replace(constants, 'const val NAME = "PolyPlus"', 'const val NAME = "RyClient"')
+    replace(constants, 'const val NAME = "PolyPlus"', 'const val NAME = "RyClient"', required=False)
 
-    cosmetics_config = project / "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusCosmeticsConfig.kt"
-    replace(cosmetics_config, '"Cosmetics (RyClient)"', '"RyClient Cosmetics"', required=False)
-    replace(cosmetics_config, '"Cosmetics (OneClient)"', '"RyClient Cosmetics"', required=False)
+    ui_sources = [
+        "src/main/kotlin/org/polyfrost/polyplus/client/OneClientWindowTitle.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/privacy/LauncherEnvironment.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusCosmeticsConfig.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusMainMenuConfig.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusScreensConfig.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusPartyConfig.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusPauseConfig.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusLobbyConfig.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/gui/ClientWatermark.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOneConfigIntegration.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/MenuChrome.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyChrome.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/gui/pausescreen/OneClientPauseScreen.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/gui/VanillaMenuButton.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/gui/screens/settings/OneClientSettingsPages.kt",
+    ]
+    patch_source_strings(project, ui_sources)
+    patch_language(project)
 
-    # Change only quoted user-facing string literals in Kotlin/Java; keep package,
-    # class, API, mixin and config IDs unchanged.
-    for path in list((project / "src/main").rglob("*.kt")) + list((project / "src/main").rglob("*.java")):
-        original = path.read_text(encoding="utf-8")
-        updated = re.sub(
-            r'"((?:\\\\.|[^"\\\\\\n])*)"',
-            lambda match: '"' + match.group(1)
-                .replace("OneClient", "RyClient")
-                .replace("PolyPlus", "RyClient") + '"',
-            original,
+    # New and old marker values are both accepted during launcher migration.
+    environment = project / "src/main/kotlin/org/polyfrost/polyplus/privacy/LauncherEnvironment.kt"
+    replace(environment, '"oneclient" -> true', '"ryclient", "oneclient" -> true', required=False)
+
+    # Replace the old asset path with a RyClient-named path.
+    watermark = project / "src/main/kotlin/org/polyfrost/polyplus/client/gui/ClientWatermark.kt"
+    replace(watermark,
+            '"assets/polyplus/brand/oneclient.svg"',
+            '"assets/polyplus/brand/ryclient.svg"')
+
+    # Give the former OneClient v1 title-screen option a neutral RyClient name.
+    for relative in [
+        "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusMainMenuConfig.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyChrome.kt",
+    ]:
+        path = project / relative
+        source = path.read_text(encoding="utf-8")
+        source = source.replace('"RyClient v1"', '"RyClient Classic"')
+        source = source.replace(
+            '"Switch to RyClient v1 main menu"',
+            '"Switch to RyClient classic main menu"',
         )
-        if updated != original:
-            write(path, updated)
+        write(path, source)
 
-    # Localized labels are user-visible values; internal translation keys remain stable.
-    lang = project / "src/main/resources/assets/polyplus/lang/en_us.json"
-    replace(lang, "OneClient", "RyClient", required=False)
-    replace(lang, "PolyPlus", "RyClient", required=False)
+    # Replace the old blue brand accent only in the client UI source and SVG assets.
+    for folder in [
+        project / "src/main/kotlin/org/polyfrost/polyplus/client/gui",
+        project / "src/main/kotlin/org/polyfrost/polyplus/client/lobby",
+    ]:
+        for path in list(folder.rglob("*.kt")) + list(folder.rglob("*.java")) + list(folder.rglob("*.svg")):
+            original = path.read_text(encoding="utf-8")
+            updated = (original
+                       .replace("#5187F1", "#00BFFF")
+                       .replace("#1878F1", "#00BFFF")
+                       .replace("0xFF5187F1", "0xFF00BFFF")
+                       .replace("0xFF1878F1", "0xFF00BFFF"))
+            if updated != original:
+                write(path, updated)
 
-    # Replace the old blue brand colors in UI resources and source literals.
-    for path in list((project / "src/main").rglob("*.svg")) + list((project / "src/main").rglob("*.kt")) + list((project / "src/main").rglob("*.json")):
-        original = path.read_text(encoding="utf-8")
-        updated = (original
-                   .replace("#5187F1", "#00BFFF")
-                   .replace("#1878F1", "#00BFFF")
-                   .replace("0xFF5187F1", "0xFF00BFFF")
-                   .replace("0xFF1878F1", "0xFF00BFFF"))
-        if updated != original:
-            write(path, updated)
-
-    replace(project / "build.gradle.kts", '"mod_description" to "Various expansions for the OneClient \'modpack\'"', '"mod_description" to "RyClient in-game features and cosmetics"', required=False)
-    replace(project / "build.gradle.kts", '"mod_description" to "The PolyPlus companion mod for OneClient"', '"mod_description" to "RyClient in-game features and cosmetics"', required=False)
-    replace(project / "build.gradle.kts", '"mod_description" to "The PolyPlus companion mod for OneClient."', '"mod_description" to "RyClient in-game features and cosmetics"', required=False)
+    build = project / "build.gradle.kts"
+    replace(build,
+            '"mod_description" to "Various expansions for the OneClient \'modpack\'"',
+            '"mod_description" to "RyClient in-game menu, cosmetics, social and gameplay features"')
 
     readme = project / "README.md"
     if readme.exists():
         source = readme.read_text(encoding="utf-8")
-        source = source.replace("# PolyPlus", "# RyClient")
-        source = source.replace("PolyPlus is the companion mod for OneClient.", "RyClient adds in-game social and cosmetic features.")
-        source = source.replace("OneClient's online features", "RyClient's online features")
-        source = source.replace("OneClient mods", "RyClient mods")
+        source = source.replace("OneClient", "RyClient").replace("ONECLIENT", "RYCLIENT")
+        source = source.replace("PolyPlus", "RyClient")
         write(readme, source)
 
     resources = project / "src/main/resources/assets/polyplus"
-    write(resources / "brand/oneclient.svg", WORDMARK)
-    write(resources / "mainmenu/logo.svg", MARK.replace("#00BFFF", "#FFFFFF"))
-    write(resources / "mainmenu/footer-logo.svg", MARK.replace("#00BFFF", "#FFFFFF"))
+    write(resources / "brand/ryclient.svg", WORDMARK)
+    write(resources / "mainmenu/logo.svg", MARK)
+    write(resources / "mainmenu/footer-logo.svg", MARK)
     write(resources / "modicons/polyplus.svg", MARK)
-    metadata = project / "src/main/resources/fabric.mod.json"
-    replace(metadata, '"authors": [\n        "Polyfrost"\n    ],',
-            '"authors": [\n        "Polyfrost",\n        "RyClient contributors"\n    ],',
-            required=False)
+    old_wordmark = resources / "brand/oneclient.svg"
+    if old_wordmark.exists():
+        old_wordmark.unlink()
+
+    # Startup uses pre-rendered PNGs rather than the SVG logos above.
+    for name, size in [("mark_64", 64), ("mark_128", 128), ("mark_256", 256)]:
+        render_svg(ICON, resources / f"startup/{name}.png", size, size)
+    for name, width, height in [
+        ("word_54", 289, 54),
+        ("word_108", 577, 108),
+        ("word_216", 1154, 216),
+    ]:
+        render_svg(STARTUP_WORDMARK, resources / f"startup/{name}.png", width, height)
+
     generate_icon(project)
 
 
