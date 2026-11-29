@@ -109,14 +109,15 @@ def patch_polyplus(project: Path) -> None:
     replace(constants, 'const val NAME = "PolyPlus"', 'const val NAME = "RyClient"')
 
     cosmetics_config = project / "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusCosmeticsConfig.kt"
-    replace(cosmetics_config, '"Cosmetics (OneClient)"', '"RyClient Cosmetics"')
+    replace(cosmetics_config, '"Cosmetics (RyClient)"', '"RyClient Cosmetics"', required=False)
+    replace(cosmetics_config, '"Cosmetics (OneClient)"', '"RyClient Cosmetics"', required=False)
 
     # Change only quoted user-facing string literals in Kotlin/Java; keep package,
     # class, API, mixin and config IDs unchanged.
     for path in list((project / "src/main").rglob("*.kt")) + list((project / "src/main").rglob("*.java")):
         original = path.read_text(encoding="utf-8")
         updated = re.sub(
-            r'"([^"\\n]*)"',
+            r'"((?:\\\\.|[^"\\\\\\n])*)"',
             lambda match: '"' + match.group(1)
                 .replace("OneClient", "RyClient")
                 .replace("PolyPlus", "RyClient") + '"',
@@ -140,6 +141,9 @@ def patch_polyplus(project: Path) -> None:
                    .replace("0xFF1878F1", "0xFF00BFFF"))
         if updated != original:
             write(path, updated)
+
+    replace(project / "build.gradle.kts", '"mod_description" to "The PolyPlus companion mod for OneClient"', '"mod_description" to "RyClient in-game features and cosmetics"', required=False)
+    replace(project / "build.gradle.kts", '"mod_description" to "The PolyPlus companion mod for OneClient."', '"mod_description" to "RyClient in-game features and cosmetics"', required=False)
 
     resources = project / "src/main/resources/assets/polyplus"
     write(resources / "brand/oneclient.svg", WORDMARK)
