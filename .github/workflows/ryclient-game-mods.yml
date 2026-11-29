@@ -16,6 +16,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ryclient-game-mods
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build RyClient ${{ matrix.name }}
