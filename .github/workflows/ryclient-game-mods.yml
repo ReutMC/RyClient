@@ -81,6 +81,26 @@ jobs:
           find upstream -type f -path "*/build/libs/*.jar" ! -name "*-sources.jar" ! -name "*-dev.jar" -exec cp {} "dist/${{ matrix.id }}/" \;
           test -n "$(find "dist/${{ matrix.id }}" -name "*.jar" -print -quit)"
 
+      - name: Collect the Minecraft 1.8.9 JAR
+        shell: bash
+        run: |
+          mkdir -p "dist/1.8.9"
+          mapfile -t jars < <(find upstream -type f -path "*/build/libs/*.jar" -name "*+1.8.9*.jar" ! -name "*-sources.jar" ! -name "*-dev.jar")
+          if [ "${#jars[@]}" -ne 1 ]; then
+            echo "Expected exactly one Minecraft 1.8.9 JAR; found ${#jars[@]}:"
+            printf '%s\\n' "${jars[@]}"
+            exit 1
+          fi
+          cp "${jars[0]}" "dist/1.8.9/"
+
+      - name: Upload RyClient ${{ matrix.name }} 1.8.9 JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: ryclient-${{ matrix.id }}-1.8.9
+          path: dist/1.8.9/*.jar
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Upload RyClient ${{ matrix.name }} JARs
         uses: actions/upload-artifact@v4
         with:
@@ -110,5 +130,33 @@ jobs:
         with:
           name: ryclient-in-game-mods
           path: ryclient-in-game-mods.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  package-1-8-9:
+    name: Package RyClient Minecraft 1.8.9
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout RyClient branding scripts
+        uses: actions/checkout@v4
+        with:
+          path: ryclient
+
+      - name: Download 1.8.9 mod JARs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ryclient-*-1.8.9
+          path: dist
+          merge-multiple: false
+
+      - name: Create and verify RyClient 1.8.9 package
+        run: python ryclient/client-mods/package-1.8.9.py
+
+      - name: Upload RyClient 1.8.9 package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ryclient-1.8.9
+          path: ryclient-1.8.9.zip
           if-no-files-found: error
           retention-days: 30
