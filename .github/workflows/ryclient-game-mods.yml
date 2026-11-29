@@ -5,8 +5,6 @@ on:
   push:
     branches:
       - main
-      - feat/ryclient-cloudflare-cosmetics
-      - feat/ryclient-in-game-branding
     paths:
       - "client-mods/**"
       - ".github/workflows/ryclient-game-mods.yml"
@@ -84,5 +82,29 @@ jobs:
         with:
           name: ryclient-${{ matrix.id }}-mods
           path: dist/${{ matrix.id }}/*.jar
+          if-no-files-found: error
+          retention-days: 30
+
+  package:
+    name: Package complete RyClient in-game client
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all built mod JARs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ryclient-*-mods
+          path: dist
+          merge-multiple: false
+      - name: Create one install bundle
+        run: |
+          test -n "$(find dist -type f -name '*.jar' -print -quit)"
+          cd dist
+          zip -qr ../ryclient-in-game-mods.zip .
+      - name: Upload complete RyClient in-game client
+        uses: actions/upload-artifact@v4
+        with:
+          name: ryclient-in-game-mods
+          path: ryclient-in-game-mods.zip
           if-no-files-found: error
           retention-days: 30
