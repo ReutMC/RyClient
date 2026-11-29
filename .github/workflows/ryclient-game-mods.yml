@@ -82,7 +82,12 @@ jobs:
         shell: bash
         run: |
           mkdir -p "dist/1.8.9"
-          mapfile -t jars < <(find upstream -type f -path "*/build/libs/*.jar" -name "*+1.8.9*.jar" ! -name "*-sources.jar" ! -name "*-dev.jar")
+          output_dir="upstream/versions/${{ matrix.gradle_project }}/build/libs"
+          if [ ! -d "$output_dir" ]; then
+            echo "Expected version-specific build output directory: $output_dir"
+            exit 1
+          fi
+          mapfile -t jars < <(find "$output_dir" -maxdepth 1 -type f -name "*+1.8.9*.jar" ! -name "*-sources.jar" ! -name "*-dev.jar")
           if [ "${#jars[@]}" -ne 1 ]; then
             echo "Expected exactly one Minecraft 1.8.9 JAR; found ${#jars[@]}:"
             printf '%s\n' "${jars[@]}"
