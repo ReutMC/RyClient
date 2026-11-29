@@ -91,6 +91,7 @@ def main() -> None:
             "assets/polyplus/startup/word_54.png",
             "assets/polyplus/startup/word_108.png",
             "assets/polyplus/startup/word_216.png",
+            "assets/polyplus/textures/badge.png",
         ]
         missing = [name for name in required if name not in full.namelist()]
         if missing:
@@ -98,9 +99,17 @@ def main() -> None:
         for name in required:
             data = full.read(name)
             if name.endswith(".png"):
-                png_dimensions(data)
-            elif b"ONECLIENT" in data.upper() or b"ONECLIENT" in data.upper():
+                dimensions = png_dimensions(data)
+                if name.endswith("textures/badge.png") and dimensions != (48, 45):
+                    raise RuntimeError(f"RyClient player badge has wrong dimensions: {dimensions}")
+            elif b"ONECLIENT" in data.upper():
                 raise RuntimeError(f"Legacy OneClient brand remains in {name}")
+
+        handshake_class = "org/polyfrost/polyplus/mixin/client/MixinClientBrandRetriever.class"
+        if handshake_class not in full.namelist():
+            raise RuntimeError("Minecraft client brand retriever mixin is missing")
+        if b"ryclient" not in full.read(handshake_class):
+            raise RuntimeError("Minecraft handshake still does not identify the client as RyClient")
         lang = json.loads(full.read("assets/polyplus/lang/en_us.json"))
         values = [str(v) for v in lang.values()]
         if any("ONECLIENT" in v.upper() or "OneClient" in v or "PolyPlus" in v for v in values):
