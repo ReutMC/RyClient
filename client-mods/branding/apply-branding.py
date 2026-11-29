@@ -235,6 +235,7 @@ def patch_polyplus(project: Path) -> None:
         'return listOf("OneClient", "OneClient-dev").map { app ->',
         'return listOf("RyClient", "RyClient-dev", "OneClient", "OneClient-dev").map { app ->',
     )
+    replace(account_store, '"PolyPlus/Accounts"', '"RyClient/Accounts"', required=False)
 
     # Expose the RyClient command namespace and retain /polyplus as a compatibility alias.
     commands = project / "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusCommands.kt"
@@ -252,7 +253,18 @@ def patch_polyplus(project: Path) -> None:
     cosmetic_commands = project / "src/main/kotlin/org/polyfrost/polyplus/client/CosmeticCommands.kt"
     replace(cosmetic_commands, 'Use /polyplus cosmetics equip',
             'Use /ryclient cosmetics equip', required=False)
-    replace(cosmetic_commands, 'or play <id>', 'or play <id>', required=False)
+    # User-facing configuration headers should use one RyClient name, without duplicate branding.
+    main_config = project / "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt"
+    replace(main_config,
+            '"${PolyPlusConstants.NAME} (RyClient)"',
+            '"${PolyPlusConstants.NAME}"')
+    replace(main_config,
+            "The URL used for the RyClient API. Only change if you know what you're doing.",
+            "The URL used for online services. Only change if you know what you're doing.",
+            required=False)
+
+    cosmetics_config = project / "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusCosmeticsConfig.kt"
+    replace(cosmetics_config, '"Cosmetics (RyClient)"', '"RyClient Cosmetics"', required=False)
 
     client_entry = project / "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt"
     replace(client_entry, '"oneclient settings"', '"RyClient settings"', required=False)
@@ -316,6 +328,7 @@ def patch_polyplus(project: Path) -> None:
         source = readme.read_text(encoding="utf-8")
         source = source.replace("OneClient", "RyClient").replace("ONECLIENT", "RYCLIENT")
         source = source.replace("PolyPlus", "RyClient")
+        source = source.replace("/polyplus sharepack", "/ryclient sharepack")
         write(readme, source)
 
     resources = project / "src/main/resources/assets/polyplus"
