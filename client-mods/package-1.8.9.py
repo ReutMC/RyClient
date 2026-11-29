@@ -6,10 +6,10 @@ import sys
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+CLIENT_MODS = Path(__file__).resolve().parent
 DIST = Path("dist")
 OUT = Path("ryclient-1.8.9.zip")
-README = ROOT / "1.8.9" / "README.txt"
+README = CLIENT_MODS / "1.8.9" / "README.txt"
 
 
 def one_jar(folder: Path) -> Path:
