@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import json
+import sys
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DIST = Path("dist")
+OUT = Path("ryclient-1.8.9.zip")
+README = ROOT / "1.8.9" / "README.txt"
+
+
+def one_jar(folder: Path) -> Path:
+    jars = sorted(folder.glob("*.jar"))
+    if len(jars) != 1:
+        raise RuntimeError(f"Expected exactly one 1.8.9 JAR in {folder}, found: {[p.name for p in jars]}")
+    return jars[0]
+
+
+def metadata(jar_path: Path) -> tuple[zipfile.ZipFile, dict]:
+    jar = zipfile.ZipFile(jar_path)
+    try:
+        data = json.loads(jar.read("fabric.mod.json"))
+    except Exception:
+        jar.close()
+        raise
+    return jar, data
+
+
+def png_dimensions(data: bytes) -> tuple[int, int]:
+    if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise RuntimeError("Invalid PNG image")
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
+def validate_jar(path: Path, expected_id: str, expected_name: str) -> zipfile.ZipFile:
+    jar, data = metadata(path)
+    if data.get("id") != expected_id:
+        raise RuntimeError(f"{path.name}: expected mod id {expected_id!r}, got {data.get('id')!r}")
+    if data.get("name") != expected_name:
+        raise RuntimeError(f"{path.name}: expected display name {expected_name!r}, got {data.get('name')!r}")
+    if "1.8.9" not in str(data.get("depends", {}).get("minecraft", "")):
+        raise RuntimeError(f"{path.name}: not a Minecraft 1.8.9 build")
+    if "icon.png" not in jar.namelist():
+        raise RuntimeError(f"{path.name}: mod icon is missing")
+    png_dimensions(jar.read("icon.png"))
+    return jar
+
+
+def add_renamed(zf: zipfile.ZipFile, jar_path: Path, folder: str, label: str) -> None:
+    version = jar_path.stem.split("+", 1)[1] if "+" in jar_path.stem else "1.8.9"
+    zf.write(jar_path, f"{folder}/{label}-{version}.jar")
+
+
+def main() -> None:
+    oneclient = one_jar(DIST / "ryclient-oneclient-1.8.9")
+    nametag = one_jar(DIST / "ryclient-polynametag-1.8.9")
+    polyplus = one_jar(DIST / "ryclient-polyplus-1.8.9")
+
+    legacy = validate_jar(oneclient, "oneclient", "RyClient Classic Menu")
+    try:
+        legacy_mod = json.loads(legacy.read("fabric.mod.json"))
+        if "polyplus" not in legacy_mod.get("breaks", {}):
+            raise RuntimeError("The classic menu is no longer marked as conflicting with the full RyClient mod")
+        if "assets/ryclient/mainmenu/logo.svg" not in legacy.namelist():
+            raise RuntimeError("RyClient classic menu logo is missing")
+        if "ONECLIENT" in legacy.read("assets/ryclient/mainmenu/logo.svg").decode("utf-8").upper():
+            raise RuntimeError("Legacy menu logo still contains old branding")
+    finally:
+        legacy.close()
+
+    tags = validate_jar(nametag, "polynametag", "RyClient NameTags")
+    try:
+        icon = tags.read("assets/polynametag/polynametag_dark.svg").decode("utf-8")
+        if "ONECLIENT" in icon.upper():
+            raise RuntimeError("NameTags icon still contains old branding")
+    finally:
+        tags.close()
+
+    full = validate_jar(polyplus, "polyplus", "RyClient")
+    try:
+        required = [
+            "assets/polyplus/brand/ryclient.svg",
+            "assets/polyplus/mainmenu/logo.svg",
+            "assets/polyplus/mainmenu/footer-logo.svg",
+            "assets/polyplus/startup/mark_64.png",
+            "assets/polyplus/startup/mark_128.png",
+            "assets/polyplus/startup/mark_256.png",
+            "assets/polyplus/startup/word_54.png",
+            "assets/polyplus/startup/word_108.png",
+            "assets/polyplus/startup/word_216.png",
+        ]
+        missing = [name for name in required if name not in full.namelist()]
+        if missing:
+            raise RuntimeError(f"RyClient UI assets missing from Cosmetics JAR: {missing}")
+        for name in required:
+            data = full.read(name)
+            if name.endswith(".png"):
+                png_dimensions(data)
+            elif b"ONECLIENT" in data.upper() or b"ONECLIENT" in data.upper():
+                raise RuntimeError(f"Legacy OneClient brand remains in {name}")
+        lang = json.loads(full.read("assets/polyplus/lang/en_us.json"))
+        values = [str(v) for v in lang.values()]
+        if any("ONECLIENT" in v.upper() or "OneClient" in v or "PolyPlus" in v for v in values):
+            raise RuntimeError("Legacy brand text remains in the in-game English translations")
+    finally:
+        full.close()
+
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(OUT, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        add_renamed(zf, polyplus, "default-mods", "RyClient")
+        add_renamed(zf, nametag, "default-mods", "RyClient-NameTags")
+        add_renamed(zf, oneclient, "optional-alternative-menu", "RyClient-Classic-Menu")
+        zf.write(README, "README.txt")
+
+    print(f"Created {OUT} ({OUT.stat().st_size} bytes)")
+    with zipfile.ZipFile(OUT) as zf:
+        print("\n".join(zf.namelist()))
+
+
+if __name__ == "__main__":
+    main()
