@@ -249,6 +249,12 @@ def patch_polyplus(project: Path) -> None:
         )
         write(path, source)
 
+    # The Minecraft handshake brand is also visible to servers (F3/debug details).
+    # Retain the legacy channel and mod IDs, but publish the RyClient client brand.
+    client_brand = project / "src/main/java/org/polyfrost/polyplus/mixin/client/MixinClientBrandRetriever.java"
+    replace(client_brand, '"oneclient"', '"ryclient"')
+    replace(client_brand, '"oneclient (fabric)"', '"ryclient (fabric)"')
+
     # Replace the old blue brand accent only in the client UI source and SVG assets.
     for folder in [
         project / "src/main/kotlin/org/polyfrost/polyplus/client/gui",
@@ -284,6 +290,10 @@ def patch_polyplus(project: Path) -> None:
     old_wordmark = resources / "brand/oneclient.svg"
     if old_wordmark.exists():
         old_wordmark.unlink()
+
+    # The in-game player-list indicator uses a fixed 48x45 texture atlas slot.
+    # Reuse the RyClient mark at the exact original dimensions.
+    render_svg(MARK, resources / "textures/badge.png", 48, 45)
 
     # Startup uses pre-rendered PNGs rather than the SVG logos above.
     for name, size in [("mark_64", 64), ("mark_128", 128), ("mark_256", 256)]:
