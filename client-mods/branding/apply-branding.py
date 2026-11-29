@@ -178,6 +178,24 @@ def patch_polyplus(project: Path) -> None:
     replace(project / "settings.gradle.kts",
             'rootProject.name = "PolyPlus"', 'rootProject.name = "RyClient"')
 
+    # Stonecutter's generated 1.8.9 source references the branded constants
+    # object name. Keep the upstream object for binary/source compatibility and
+    # provide a RyClient-named facade for generated source.
+    ry_constants = project / "src/main/kotlin/org/polyfrost/polyplus/RyClientConstants.kt"
+    write(ry_constants, """package org.polyfrost.polyplus
+
+object RyClientConstants {
+    const val ID = PolyPlusConstants.ID
+    const val NAME = "RyClient"
+    const val LOADER = PolyPlusConstants.LOADER
+    const val DISCORD_URL = PolyPlusConstants.DISCORD_URL
+    val IS_DEV_ENV get() = PolyPlusConstants.IS_DEV_ENV
+    val IS_TESTER get() = PolyPlusConstants.IS_TESTER
+    val VERSION get() = PolyPlusConstants.VERSION
+    val MINECRAFT_VERSION get() = PolyPlusConstants.MINECRAFT_VERSION
+}
+""")
+
     # Keep OneClient/PolyPlus loader IDs and Java/Kotlin packages for compatibility,
     # but rename all player-visible product text.
     constants = project / "src/main/kotlin/org/polyfrost/polyplus/PolyPlusConstants.kt"
