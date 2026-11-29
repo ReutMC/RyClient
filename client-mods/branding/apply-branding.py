@@ -52,6 +52,8 @@ def generate_icon(project: Path) -> None:
 def patch_oneclient(project: Path) -> None:
     replace(project / "stonecutter.properties.toml",
             'mod.name = "OneClient"', 'mod.name = "RyClient"')
+    replace(project / "settings.gradle.kts",
+            'rootProject.name = "OneClient"', 'rootProject.name = "RyClient"')
     replace(project / "src/main/kotlin/org/polyfrost/oneclient/OneClientConfig.kt",
             '"OneClient",', '"RyClient",')
     screen = project / "src/main/kotlin/org/polyfrost/oneclient/gui/OneClientMenuScreen.kt"
@@ -64,7 +66,9 @@ def patch_oneclient(project: Path) -> None:
             '"The RyClient main menu"', required=False)
     readme = project / "README.md"
     if readme.exists():
-        replace(readme, "# OneClient", "# RyClient", required=False)
+        source = readme.read_text(encoding="utf-8")
+        source = source.replace("OneClient", "RyClient")
+        write(readme, source)
 
     assets = project / "src/main/resources/assets/oneclient/mainmenu"
     write(assets / "logo.svg", MARK.replace("#00BFFF", "#FFFFFF"))
@@ -75,6 +79,8 @@ def patch_oneclient(project: Path) -> None:
 def patch_polynametag(project: Path) -> None:
     replace(project / "stonecutter.properties.toml",
             'mod.name = "PolyNametag"', 'mod.name = "RyClient NameTags"')
+    replace(project / "settings.gradle.kts",
+            'rootProject.name = "PolyNametag"', 'rootProject.name = "RyClient NameTags"')
     config = project / "src/main/kotlin/org/polyfrost/polynametag/client/PolyNametagConfig.kt"
     replace(config, "PolyColor(0x3F000000)", "PolyColor(0x9900BFFF.toInt())")
     replace(config,
@@ -105,6 +111,8 @@ def patch_polynametag(project: Path) -> None:
 def patch_polyplus(project: Path) -> None:
     replace(project / "stonecutter.properties.toml",
             'mod.name = "PolyPlus"', 'mod.name = "RyClient"')
+    replace(project / "settings.gradle.kts",
+            'rootProject.name = "PolyPlus"', 'rootProject.name = "RyClient"')
     constants = project / "src/main/kotlin/org/polyfrost/polyplus/PolyPlusConstants.kt"
     replace(constants, 'const val NAME = "PolyPlus"', 'const val NAME = "RyClient"')
 
@@ -142,6 +150,7 @@ def patch_polyplus(project: Path) -> None:
         if updated != original:
             write(path, updated)
 
+    replace(project / "build.gradle.kts", '"mod_description" to "Various expansions for the OneClient \'modpack\'"', '"mod_description" to "RyClient in-game features and cosmetics"', required=False)
     replace(project / "build.gradle.kts", '"mod_description" to "The PolyPlus companion mod for OneClient"', '"mod_description" to "RyClient in-game features and cosmetics"', required=False)
     replace(project / "build.gradle.kts", '"mod_description" to "The PolyPlus companion mod for OneClient."', '"mod_description" to "RyClient in-game features and cosmetics"', required=False)
 
