@@ -1,4 +1,4 @@
-name: RyClient Minecraft Mods
+name: RyClient Minecraft 1.8.9 Mods
 
 on:
   workflow_dispatch:
@@ -22,24 +22,27 @@ concurrency:
 
 jobs:
   build:
-    name: Build RyClient ${{ matrix.name }}
+    name: Build RyClient ${{ matrix.name }} for 1.8.9
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
           - id: oneclient
-            name: Main Menu
+            name: Classic Menu
             repository: Polyfrost/OneClient
             revision: c2b2bffae483ff7ec9e9c6316a65685118134825
+            gradle_project: "1.8.9"
           - id: polynametag
             name: NameTags
             repository: Polyfrost/PolyNametag
             revision: d9d6651d2b1d23bad0b2831aef8e743751f26033
+            gradle_project: "1.8.9"
           - id: polyplus
-            name: Cosmetics
+            name: Full Client and Cosmetics
             repository: Polyfrost/PolyPlus
             revision: 47283888efbf4cd0a4d581825a2127402ee2b768
+            gradle_project: "1.8.9-ornithe"
 
     steps:
       - name: Checkout RyClient branding patches
@@ -66,20 +69,14 @@ jobs:
       - name: Install SVG rasterizer
         run: python -m pip install --disable-pip-version-check cairosvg
 
-      - name: Apply RyClient branding
+      - name: Apply complete RyClient branding
         run: python ryclient/client-mods/branding/apply-branding.py --mod ${{ matrix.id }} --project upstream
 
-      - name: Build and run checks
+      - name: Build only Minecraft 1.8.9 and run checks
         working-directory: upstream
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace check buildAndCollect
-
-      - name: Collect distributable mod JARs
-        run: |
-          mkdir -p "dist/${{ matrix.id }}"
-          find upstream -type f -path "*/build/libs/*.jar" ! -name "*-sources.jar" ! -name "*-dev.jar" -exec cp {} "dist/${{ matrix.id }}/" \;
-          test -n "$(find "dist/${{ matrix.id }}" -name "*.jar" -print -quit)"
+          ./gradlew --no-daemon --stacktrace ":\${{ matrix.gradle_project }}:check" ":\${{ matrix.gradle_project }}:buildAndCollect"
 
       - name: Collect the Minecraft 1.8.9 JAR
         shell: bash
@@ -101,40 +98,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload RyClient ${{ matrix.name }} JARs
-        uses: actions/upload-artifact@v4
-        with:
-          name: ryclient-${{ matrix.id }}-mods
-          path: dist/${{ matrix.id }}/*.jar
-          if-no-files-found: error
-          retention-days: 30
-
   package:
-    name: Package complete RyClient in-game client
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download all built mod JARs
-        uses: actions/download-artifact@v4
-        with:
-          pattern: ryclient-*-mods
-          path: dist
-          merge-multiple: false
-      - name: Create one install bundle
-        run: |
-          test -n "$(find dist -type f -name '*.jar' -print -quit)"
-          cd dist
-          zip -qr ../ryclient-in-game-mods.zip .
-      - name: Upload complete RyClient in-game client
-        uses: actions/upload-artifact@v4
-        with:
-          name: ryclient-in-game-mods
-          path: ryclient-in-game-mods.zip
-          if-no-files-found: error
-          retention-days: 30
-
-  package-1-8-9:
-    name: Package RyClient Minecraft 1.8.9
+    name: Package and verify RyClient 1.8.9
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -143,7 +108,7 @@ jobs:
         with:
           path: ryclient
 
-      - name: Download 1.8.9 mod JARs
+      - name: Download all 1.8.9 mod JARs
         uses: actions/download-artifact@v4
         with:
           pattern: ryclient-*-1.8.9
@@ -153,7 +118,7 @@ jobs:
       - name: Create and verify RyClient 1.8.9 package
         run: python ryclient/client-mods/package-1.8.9.py
 
-      - name: Upload RyClient 1.8.9 package
+      - name: Upload verified RyClient 1.8.9 package
         uses: actions/upload-artifact@v4
         with:
           name: ryclient-1.8.9
