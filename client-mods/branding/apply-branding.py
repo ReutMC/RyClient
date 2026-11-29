@@ -273,6 +273,120 @@ def patch_polyplus(project: Path) -> None:
     replace(client_entry, '"oneclient settings"', '"RyClient settings"', required=False)
     replace(client_entry, '"oneclient server api"', '"RyClient server API"', required=False)
 
+    # Give the client cosmetics API its own Cloudflare token and endpoint. The
+    # main PolyPlus API remains in place for chat, friends, parties and WebSocket.
+    auth_source = '''package org.polyfrost.polyplus.client.cosmetics
+
+import org.apache.logging.log4j.LogManager
+import org.polyfrost.polyplus.client.PolyPlusClient
+import org.polyfrost.polyplus.client.network.http.PolyAuthorization
+import org.polyfrost.polyplus.client.network.http.bodyOrThrow
+import org.polyfrost.polyplus.client.network.http.responses.AuthResponse
+import org.polyfrost.polyplus.libs.ktor.client.plugins.expectSuccess
+import org.polyfrost.polyplus.libs.ktor.client.request.parameter
+import org.polyfrost.polyplus.libs.ktor.client.request.post
+
+object RyClientCosmeticsAuth {
+    const val API_URL = "https://ryclient-cosmetics.ryclient.workers.dev"
+    private val LOGGER = LogManager.getLogger("RyClient/CosmeticsAuth")
+
+    @Volatile private var cachedToken: String? = null
+    @Volatile private var expiresAtMs: Long = 0L
+
+    suspend fun authenticate(serverId: String, playerName: String) {
+        try {
+            val response = PolyPlusClient.HTTP
+                .post("$API_URL/account/login") {
+                    expectSuccess = true
+                    parameter("server_id", serverId)
+                    parameter("username", playerName)
+                }
+                .bodyOrThrow<AuthResponse>()
+            cachedToken = response.token
+            expiresAtMs = System.currentTimeMillis() + 90L * 60L * 1000L
+            LOGGER.info("RyClient cosmetics service authenticated")
+        } catch (error: Exception) {
+            cachedToken = null
+            expiresAtMs = 0L
+            LOGGER.warn("Could not authenticate with RyClient cosmetics service", error)
+        }
+    }
+
+    suspend fun token(): String {
+        cachedToken?.takeIf { System.currentTimeMillis() < expiresAtMs }?.let { return it }
+        PolyAuthorization.current()
+        return cachedToken?.takeIf { System.currentTimeMillis() < expiresAtMs }
+            ?: throw IllegalStateException("RyClient cosmetics authentication is unavailable")
+    }
+}
+'''
+    write(project / "src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/RyClientCosmeticsAuth.kt", auth_source)
+
+    authorization = project / "src/main/kotlin/org/polyfrost/polyplus/client/network/http/PolyAuthorization.kt"
+    replace(
+        authorization,
+        '        LOGGER.info("Successfully authorized as $playerName")',
+        '        org.polyfrost.polyplus.client.cosmetics.RyClientCosmeticsAuth.authenticate(serverId, playerName)\n'
+        '        LOGGER.info("Successfully authorized as $playerName")',
+    )
+
+    # Only cosmetics REST calls use the RyClient Worker. The PolyPlus backend
+    # remains the transport for friends, parties, chat, lobby and live WebSocket.
+    cosmetics_api_files = [
+        "src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CosmeticCatalog.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CosmeticStore.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/BundleCatalog.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/outfits/OutfitApi.kt",
+    ]
+    for relative in cosmetics_api_files:
+        path = project / relative
+        original = path.read_text(encoding="utf-8")
+        updated = original.replace("${PolyPlusConfig.apiUrl}", "${RyClientCosmeticsAuth.API_URL}")
+        if updated != original:
+            write(path, updated)
+
+    # Route authorized requests to the Worker with its separate Mojang-verified token.
+    http_utils = project / "src/main/kotlin/org/polyfrost/polyplus/client/network/http/utils.kt"
+    replace(
+        http_utils,
+        'import org.polyfrost.polyplus.client.utils.runSuspendCatching',
+        'import org.polyfrost.polyplus.client.utils.runSuspendCatching\n'
+        'import org.polyfrost.polyplus.client.cosmetics.RyClientCosmeticsAuth',
+    )
+    replace(
+        http_utils,
+        '''suspend inline fun HttpClient.requestAuthorized(url: String, method: HttpMethod, noinline block: HttpRequestBuilder.() -> Unit = {}): HttpResponse {
+    return requestAuthorized {
+        this.url(url)
+        this.method = method
+        apply(block)
+    }
+}''',
+        '''suspend inline fun HttpClient.requestAuthorized(url: String, method: HttpMethod, noinline block: HttpRequestBuilder.() -> Unit = {}): HttpResponse {
+    val ryClientCosmetics = url.startsWith(RyClientCosmeticsAuth.API_URL, ignoreCase = true)
+    val token = if (ryClientCosmetics) RyClientCosmeticsAuth.token() else PolyAuthorization.current()
+    val response = request {
+        bearerAuth(token)
+        this.url(url)
+        this.method = method
+        apply(block)
+    }
+    if (response.status != HttpStatusCode.Unauthorized) return response
+    val refreshed = if (ryClientCosmetics) {
+        PolyAuthorization.refresh()
+        RyClientCosmeticsAuth.token()
+    } else {
+        PolyAuthorization.refresh()
+    }
+    return request {
+        bearerAuth(refreshed)
+        this.url(url)
+        this.method = method
+        apply(block)
+    }
+}''',
+    )
+
     # The SVG is referenced from several GUI screens; update every resource reference.
     for source in list((project / "src/main/kotlin").rglob("*.kt")) + list((project / "src/main/java").rglob("*.java")):
         original = source.read_text(encoding="utf-8")
