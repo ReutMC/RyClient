@@ -1,0 +1,88 @@
+name: RyClient Minecraft Mods
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - feat/ryclient-cloudflare-cosmetics
+      - feat/ryclient-in-game-branding
+    paths:
+      - "client-mods/**"
+      - ".github/workflows/ryclient-game-mods.yml"
+  pull_request:
+    paths:
+      - "client-mods/**"
+      - ".github/workflows/ryclient-game-mods.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build RyClient ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: oneclient
+            name: Main Menu
+            repository: Polyfrost/OneClient
+            revision: c2b2bffae483ff7ec9e9c6316a65685118134825
+          - id: polynametag
+            name: NameTags
+            repository: Polyfrost/PolyNametag
+            revision: d9d6651d2b1d23bad0b2831aef8e743751f26033
+          - id: polyplus
+            name: Cosmetics
+            repository: Polyfrost/PolyPlus
+            revision: 47283888efbf4cd0a4d581825a2127402ee2b768
+
+    steps:
+      - name: Checkout RyClient branding patches
+        uses: actions/checkout@v4
+        with:
+          path: ryclient
+
+      - name: Checkout pinned upstream source
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.revision }}
+          path: upstream
+
+      - name: Set up Java 25 and Gradle toolchains
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install SVG rasterizer
+        run: python -m pip install --disable-pip-version-check cairosvg
+
+      - name: Apply RyClient branding
+        run: python ryclient/client-mods/branding/apply-branding.py --mod ${{ matrix.id }} --project upstream
+
+      - name: Build and run checks
+        working-directory: upstream
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace check buildAndCollect
+
+      - name: Collect distributable mod JARs
+        run: |
+          mkdir -p "dist/${{ matrix.id }}"
+          find upstream -type f -path "*/build/libs/*.jar" ! -name "*-sources.jar" ! -name "*-dev.jar" -exec cp {} "dist/${{ matrix.id }}/" \;
+          test -n "$(find "dist/${{ matrix.id }}" -name "*.jar" -print -quit)"
+
+      - name: Upload RyClient ${{ matrix.name }} JARs
+        uses: actions/upload-artifact@v4
+        with:
+          name: ryclient-${{ matrix.id }}-mods
+          path: dist/${{ matrix.id }}/*.jar
+          if-no-files-found: error
+          retention-days: 30
