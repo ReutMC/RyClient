@@ -256,7 +256,7 @@ def patch_polyplus(project: Path) -> None:
     # User-facing configuration headers should use one RyClient name, without duplicate branding.
     main_config = project / "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt"
     replace(main_config,
-            '"${PolyPlusConstants.NAME} (RyClient)"',
+            '"${PolyPlusConstants.NAME} (OneClient)"',
             '"${PolyPlusConstants.NAME}"')
     replace(main_config,
             "The URL used for the RyClient API. Only change if you know what you're doing.",
