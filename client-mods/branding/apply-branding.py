@@ -41,7 +41,7 @@ def brand_text(value: str) -> str:
         templates.append(match.group(0))
         return f"RYCLIENTTEMPLATE{len(templates) - 1}TOKEN"
 
-    value = re.sub(r"\\$\\{[^}]+\\}|\\$[A-Za-z_][A-Za-z0-9_.]*", preserve, value)
+    value = re.sub(r"\$\{[^}]+\}|\$[A-Za-z_][A-Za-z0-9_.]*", preserve, value)
 
     # Keep translation keys, resource identifiers, and protocol IDs stable.
     if (
