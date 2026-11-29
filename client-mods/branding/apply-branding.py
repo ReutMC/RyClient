@@ -203,6 +203,9 @@ def patch_polyplus(project: Path) -> None:
             for source in list(folder.rglob("*.kt")) + list(folder.rglob("*.java")):
                 if "network" in source.parts or "serverapi" in source.parts:
                     continue
+                # These strings are registered Microsoft app-directory names, not UI labels.
+                if source.name == "LauncherAccountStore.kt":
+                    continue
                 ui_sources.append(source.relative_to(project).as_posix())
     ui_sources.extend([
         "src/main/kotlin/org/polyfrost/polyplus/client/OneClientWindowTitle.kt",
@@ -213,6 +216,9 @@ def patch_polyplus(project: Path) -> None:
         "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusPartyConfig.kt",
         "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusPauseConfig.kt",
         "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusLobbyConfig.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusCommands.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/CosmeticCommands.kt",
         "src/main/kotlin/org/polyfrost/polyplus/privacy/LauncherEnvironment.kt",
     ])
     patch_source_strings(project, sorted(set(ui_sources)))
@@ -221,6 +227,36 @@ def patch_polyplus(project: Path) -> None:
     # New and old marker values are both accepted during launcher migration.
     environment = project / "src/main/kotlin/org/polyfrost/polyplus/privacy/LauncherEnvironment.kt"
     replace(environment, '"oneclient" -> true', '"ryclient", "oneclient" -> true', required=False)
+
+    # Prefer RyClient launcher data folders while continuing to import old OneClient profiles.
+    account_store = project / "src/main/kotlin/org/polyfrost/polyplus/client/launcher/LauncherAccountStore.kt"
+    replace(
+        account_store,
+        'return listOf("OneClient", "OneClient-dev").map { app ->',
+        'return listOf("RyClient", "RyClient-dev", "OneClient", "OneClient-dev").map { app ->',
+    )
+
+    # Expose the RyClient command namespace and retain /polyplus as a compatibility alias.
+    commands = project / "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusCommands.kt"
+    replace(commands, 'dispatcher.register(buildFabricRoot())',
+            'dispatcher.register(buildFabricRoot(PolyPlusConstants.ID))\n            dispatcher.register(buildFabricRoot("ryclient"))')
+    replace(commands, 'private fun buildFabricRoot():',
+            'private fun buildFabricRoot(command: String):')
+    replace(commands, 'commands.literal(PolyPlusConstants.ID)',
+            'commands.literal(command)')
+    replace(commands, '"RyClient Client refresh triggered via command."',
+            '"RyClient refresh triggered via command."', required=False)
+    replace(commands, '"RyClient Client version: ',
+            '"RyClient version: ', required=False)
+
+    cosmetic_commands = project / "src/main/kotlin/org/polyfrost/polyplus/client/CosmeticCommands.kt"
+    replace(cosmetic_commands, 'Use /polyplus cosmetics equip',
+            'Use /ryclient cosmetics equip', required=False)
+    replace(cosmetic_commands, 'or play <id>', 'or play <id>', required=False)
+
+    client_entry = project / "src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt"
+    replace(client_entry, '"oneclient settings"', '"RyClient settings"', required=False)
+    replace(client_entry, '"oneclient server api"', '"RyClient server API"', required=False)
 
     # The SVG is referenced from several GUI screens; update every resource reference.
     for source in list((project / "src/main/kotlin").rglob("*.kt")) + list((project / "src/main/java").rglob("*.java")):
