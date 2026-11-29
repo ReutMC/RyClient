@@ -83,11 +83,13 @@ jobs:
         run: |
           mkdir -p "dist/1.8.9"
           output_dir="upstream/versions/${{ matrix.gradle_project }}/build/libs"
-          if [ ! -d "$output_dir" ]; then
-            echo "Expected version-specific build output directory: $output_dir"
-            exit 1
+          if [ -d "$output_dir" ]; then
+            search_dir="$output_dir"
+          else
+            # Older OneClient main-menu project collects its 1.8.9 JAR under the root build.
+            search_dir="upstream/build/libs"
           fi
-          mapfile -t jars < <(find upstream/versions -type f -path "*/build/libs/*+1.8.9*.jar" ! -name "*-sources.jar" ! -name "*-dev.jar")
+          mapfile -t jars < <(find "$search_dir" -type f -name "*+1.8.9*.jar" ! -name "*-sources.jar" ! -name "*-dev.jar")
           if [ "${#jars[@]}" -ne 1 ]; then
             echo "Expected exactly one Minecraft 1.8.9 JAR; found ${#jars[@]}:"
             printf '%s\n' "${jars[@]}"
