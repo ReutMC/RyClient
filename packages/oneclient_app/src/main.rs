@@ -16,6 +16,8 @@ use oneclient_app::{
     use_settings_snapshot,
 };
 use std::cell::Cell;
+use std::fs::OpenOptions;
+use std::io::Write;
 use tokio::runtime::Builder;
 
 struct OneClientApp {
@@ -152,8 +154,33 @@ impl App for OneClientApp {
     }
 }
 
+fn record_startup_diagnostic(message: &str) {
+    let path = std::env::temp_dir().join("RyClient-startup.log");
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(
+            file,
+            "[pid={}] {:?} {message}",
+            std::process::id(),
+            std::time::SystemTime::now()
+        );
+    }
+}
+
+fn install_startup_panic_hook() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let backtrace = std::backtrace::Backtrace::force_capture();
+        record_startup_diagnostic(&format!("PANIC: {info}\n{backtrace}"));
+        previous(info);
+    }));
+}
+
 fn main() {
+    install_startup_panic_hook();
+    record_startup_diagnostic("process entered main");
+
     let cli = cli::parse();
+    record_startup_diagnostic("command-line arguments parsed");
 
     let mut builder = Builder::new_multi_thread();
     builder.enable_all().max_blocking_threads(64);
@@ -164,8 +191,10 @@ fn main() {
 
     let rt = builder.build().unwrap();
     let _tokio_guard = rt.enter();
+    record_startup_diagnostic("Tokio runtime initialized");
 
     let adopted = rt.block_on(oneclient_core::relocate::adopt_legacy_dir());
+    record_startup_diagnostic("legacy data-folder check completed");
 
     // no settings file is the sign of a fresh install, but not proof of one
     let never_set_up = oneclient_common::paths::settings_file()
@@ -181,12 +210,24 @@ fn main() {
 
     let mut unprotected = None;
     match rt.block_on(ipc::claim(&cli)) {
-        Claim::Forwarded => return,
-        Claim::Primary(listener) => ipc::listen(listener),
-        Claim::Solo(reason) => unprotected = Some(reason),
+        Claim::Forwarded => {
+            record_startup_diagnostic(
+                "startup forwarded to an existing OneClient IPC instance; this process is exiting",
+            );
+            return;
+        }
+        Claim::Primary(listener) => {
+            record_startup_diagnostic("this process claimed the IPC endpoint");
+            ipc::listen(listener);
+        }
+        Claim::Solo(reason) => {
+            record_startup_diagnostic(&format!("IPC unavailable; continuing without single-instance protection: {reason}"));
+            unprotected = Some(reason);
+        }
     }
 
     let settings = rt.block_on(oneclient_core::settings::store::load_settings(None));
+    record_startup_diagnostic("settings loaded");
 
     oneclient_common::consent::init(settings.declined_tos);
 
@@ -201,12 +242,16 @@ fn main() {
         oneclient_common::paths::set_data_dir(dir);
     }
 
-    if settings.log_debug {
+    let logger_result = if settings.log_debug {
         oneclient_core::logger::init_debug()
     } else {
         oneclient_core::logger::init()
+    };
+    if let Err(err) = logger_result {
+        record_startup_diagnostic(&format!("logger initialization failed: {err:#}"));
+        panic!("Failed to initialize logger: {err:#}");
     }
-    .expect("Failed to initialize logger");
+    record_startup_diagnostic("application logger initialized");
 
     match adopted {
         Ok(Some(from)) => {
@@ -297,7 +342,9 @@ fn main() {
         launch_config = launch_config.with_font(font, bytes);
     }
 
+    record_startup_diagnostic("entering Freya launch loop");
     launch(launch_config);
+    record_startup_diagnostic("Freya launch loop returned");
 }
 
 fn main_window_config(app: OneClientApp, start_maximized: bool) -> WindowConfig {
