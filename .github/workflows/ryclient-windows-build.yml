@@ -36,6 +36,67 @@ jobs:
             Write-Host "[OK] $file"
           }
 
+      - name: Validate embedded PNG integrity
+        shell: pwsh
+        run: |
+          $validator = @'
+          import binascii
+          import struct
+          import zlib
+          from pathlib import Path
+
+          resources = {
+              "packages/oneclient_app/icons/64x64.png": (64, 64),
+              "packages/oneclient_app/icons/128x128.png": (128, 128),
+          }
+
+          for filename, expected_size in resources.items():
+              data = Path(filename).read_bytes()
+              if data[:8] != b"\x89PNG\r\n\x1a\n":
+                  raise SystemExit(f"{filename}: invalid PNG signature")
+
+              offset = 8
+              idat = bytearray()
+              actual_size = None
+              saw_iend = False
+              while offset < len(data):
+                  if offset + 12 > len(data):
+                      raise SystemExit(f"{filename}: truncated PNG chunk")
+                  length = struct.unpack(">I", data[offset:offset + 4])[0]
+                  kind = data[offset + 4:offset + 8]
+                  end = offset + 12 + length
+                  if end > len(data):
+                      raise SystemExit(f"{filename}: truncated {kind!r} chunk")
+                  payload = data[offset + 8:offset + 8 + length]
+                  stored_crc = struct.unpack(">I", data[offset + 8 + length:end])[0]
+                  actual_crc = binascii.crc32(kind + payload) & 0xffffffff
+                  if stored_crc != actual_crc:
+                      raise SystemExit(f"{filename}: CRC mismatch in {kind.decode('ascii', 'replace')}")
+                  if kind == b"IHDR":
+                      actual_size = struct.unpack(">II", payload[:8])
+                  elif kind == b"IDAT":
+                      idat.extend(payload)
+                  elif kind == b"IEND":
+                      if length != 0 or end != len(data):
+                          raise SystemExit(f"{filename}: invalid IEND/trailing bytes")
+                      saw_iend = True
+                  offset = end
+                  if saw_iend:
+                      break
+
+              if actual_size != expected_size:
+                  raise SystemExit(f"{filename}: expected {expected_size}, got {actual_size}")
+              if not saw_iend or not idat:
+                  raise SystemExit(f"{filename}: missing IDAT or IEND")
+              try:
+                  zlib.decompress(idat)
+              except zlib.error as error:
+                  raise SystemExit(f"{filename}: invalid compressed image data: {error}")
+              print(f"[OK] {filename}: {actual_size[0]}x{actual_size[1]}, PNG stream and CRCs valid")
+          '@
+          $validator | python -
+          if ($LASTEXITCODE -ne 0) { throw "Embedded PNG validation failed." }
+
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
