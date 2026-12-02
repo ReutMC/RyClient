@@ -141,6 +141,11 @@ def main() -> None:
         ("RyClient-Classic-Menu.jar", oneclient, False, "Optional classic menu"),
     ]
 
+    asset_ref = os.environ.get("RYCLIENT_LAUNCHER_ASSET_REF", "main").strip()
+    if not asset_ref:
+        raise RuntimeError("RYCLIENT_LAUNCHER_ASSET_REF cannot be empty")
+    asset_base = f"https://raw.githubusercontent.com/ReutMC/RyClient/{asset_ref}/launcher-assets"
+
     mrpack_files = []
     for file_name, jar_path, enabled, display_name in launcher_files:
         destination = LAUNCHER_ASSETS / file_name
@@ -150,7 +155,7 @@ def main() -> None:
             "path": f"mods/{file_name}",
             "hashes": {"sha1": hashlib.sha1(data).hexdigest()},
             "downloads": [
-                f"https://raw.githubusercontent.com/ReutMC/RyClient/main/launcher-assets/{file_name}"
+                f"{asset_base}/{file_name}"
             ],
             "fileSize": len(data),
             "enabled": enabled,
