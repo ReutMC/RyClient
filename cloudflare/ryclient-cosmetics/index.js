@@ -224,15 +224,46 @@ async function storeSearch(request, env) {
   const url = new URL(request.url);
   const page = Math.max(1, Math.min(10000, Number(url.searchParams.get("page") || 1)));
   const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("nb") || 24)));
-  const sort = url.searchParams.get("sort") === "newest" ? "newest" : "popularity";
-  const type = url.searchParams.get("types");
-  const order = sort === "newest" ? "c.id DESC" : "c.popularity DESC, c.id DESC";
-  const query = `SELECT c.* FROM cosmetics c WHERE c.published = 1 ${type ? "AND c.type = ?" : ""}
-                 ORDER BY ${order} LIMIT ? OFFSET ?`;
-  const stmt = env.DB.prepare(query);
-  const result = type
-    ? await stmt.bind(type, limit, (page - 1) * limit).all()
-    : await stmt.bind(limit, (page - 1) * limit).all();
+  const sort = url.searchParams.get("sort") || "popularity";
+  const typeValues = (url.searchParams.get("types") || "").split(",").map(value => value.trim()).filter(Boolean);
+  const tags = (url.searchParams.get("tags") || "").split(",").map(value => value.trim()).filter(Boolean);
+  const text = (url.searchParams.get("text") || "").trim().slice(0, 100);
+
+  const filters = ["c.published = 1"];
+  const values = [];
+  if (typeValues.length) {
+    filters.push(`c.type IN (${typeValues.map(() => "?").join(",")})`);
+    values.push(...typeValues);
+  }
+  if (text) {
+    filters.push("(lower(c.name) LIKE lower(?) OR lower(COALESCE(c.description, '')) LIKE lower(?))");
+    values.push(`%${text}%`, `%${text}%`);
+  }
+  for (const tag of tags) {
+    filters.push(`(
+      EXISTS (SELECT 1 FROM json_each(c.tags_json, '$.colors') WHERE lower(value) = lower(?))
+      OR EXISTS (SELECT 1 FROM json_each(c.tags_json, '$.custom') WHERE lower(value) = lower(?))
+      OR EXISTS (SELECT 1 FROM json_each(c.tags_json, '$.category') WHERE lower(value) = lower(?))
+    )`);
+    values.push(tag, tag, tag);
+  }
+
+  const where = filters.join(" AND ");
+  const orderBy = ({
+    newest: "c.created_at DESC, c.id DESC",
+    oldest: "c.created_at ASC, c.id ASC",
+    ascending: "c.base_price ASC, c.id DESC",
+    descending: "c.base_price DESC, c.id DESC",
+    popularity: "c.popularity DESC, c.id DESC",
+  })[sort] || "c.popularity DESC, c.id DESC";
+
+  const total = await env.DB.prepare(
+    `SELECT COUNT(*) AS total_items FROM cosmetics c WHERE ${where}`,
+  ).bind(...values).first();
+  const result = await env.DB.prepare(
+    `SELECT c.* FROM cosmetics c WHERE ${where}
+     ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+  ).bind(...values, limit, (page - 1) * limit).all();
 
   const items = [];
   for (const c of result.results || []) {
@@ -264,9 +295,17 @@ async function storeSearch(request, env) {
       })) } : {}),
     });
   }
-  return reply({ results: items });
+  const totalItems = Number(total?.total_items || 0);
+  return reply({
+    results: items,
+    pagination: {
+      count: items.length,
+      page,
+      total_items: totalItems,
+      total_pages: Math.ceil(totalItems / limit),
+    },
+  });
 }
-
 
 async function storeView(request, env, id) {
   const c = await env.DB.prepare(
@@ -321,13 +360,23 @@ async function storeSuggest(request, env) {
 }
 
 async function listBundles(request, env) {
-  const limit = Math.max(1, Math.min(100, Number(new URL(request.url).searchParams.get("nb") || 24)));
+  const url = new URL(request.url);
+  const page = Math.max(1, Math.min(10000, Number(url.searchParams.get("page") || 1)));
+  const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("nb") || 24)));
+  const text = (url.searchParams.get("text") || "").trim().slice(0, 100);
+  const where = text
+    ? "published = 1 AND (lower(name) LIKE lower(?) OR lower(COALESCE(description, '')) LIKE lower(?))"
+    : "published = 1";
+  const values = text ? [`%${text}%`, `%${text}%`] : [];
+  const total = await env.DB.prepare(
+    `SELECT COUNT(*) AS total_items FROM bundles WHERE ${where}`,
+  ).bind(...values).first();
   const rows = await env.DB.prepare(
     `SELECT id, name, description, created_at, asset_id, base_price,
             sale_json, store_product_id FROM bundles
-     WHERE published = 1 ORDER BY id DESC LIMIT ?`,
-  ).bind(limit).all();
-  return reply({ bundles: (rows.results || []).map(b => ({
+     WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`,
+  ).bind(...values, limit, (page - 1) * limit).all();
+  const bundles = (rows.results || []).map(b => ({
     id: b.id,
     name: b.name,
     description: b.description,
@@ -336,9 +385,18 @@ async function listBundles(request, env) {
     base_price: b.base_price,
     sale: safeJson(b.sale_json, null),
     store_product_id: b.store_product_id,
-  })) });
+  }));
+  const totalItems = Number(total?.total_items || 0);
+  return reply({
+    bundles,
+    pagination: {
+      count: bundles.length,
+      page,
+      total_items: totalItems,
+      total_pages: Math.ceil(totalItems / limit),
+    },
+  });
 }
-
 
 async function bundleView(request, env, id) {
   const bundle = await env.DB.prepare(
