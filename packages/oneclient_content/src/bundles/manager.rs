@@ -11,7 +11,7 @@ use oneclient_db::models::{BundleRow, NewBundle};
 use tokio::sync::{Mutex, RwLock};
 
 use crate::bundles::error::BundleError;
-use crate::bundles::manifest::{BundleManifest as RemoteBundleManifest, RemoteBundleEntry, RemoteBundleRef};
+use crate::bundles::manifest::{BundleManifest as RemoteBundleManifest, RemoteBundleRef};
 use crate::bundles::polymrpack::{self, PolyMrpackMeta};
 use crate::bundles::types::{BundleArchive, BundleFileKind};
 use crate::ctx::ContentCtx;
