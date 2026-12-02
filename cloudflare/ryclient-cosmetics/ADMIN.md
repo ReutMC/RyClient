@@ -4,7 +4,7 @@ The game client must never receive `ADMIN_TOKEN`. Keep it as a Cloudflare Worker
 
 ## 1. Configure the admin secret
 
-In Cloudflare Dashboard, open **Workers & Pages → ryclient-cosmetics → Settings → Variables and Secrets**. Add a secret named `ADMIN_TOKEN` with a long random value. Do not put this value in the client, launcher, Git repository, or a public release.
+In Cloudflare Dashboard, open **Workers & Pages → ryclient-cosmetics → Settings → Variables and Secrets**. Add a secret named `ADMIN_TOKEN` with a long random value. The current Worker deployment has no secret bound yet, so the admin routes return 401 until you add it. Do not put this value in the client, launcher, Git repository, or a public release.
 
 PowerShell (run in a private terminal) can hold the token for the current session:
 
