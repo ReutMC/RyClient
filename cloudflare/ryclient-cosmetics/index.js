@@ -746,8 +746,9 @@ async function adminGrantCosmetics(request, env) {
   const existing = await env.DB.prepare(`SELECT COUNT(*) AS count FROM cosmetic_variants WHERE id IN (${placeholders})`).bind(...variants).first();
   if (Number(existing?.count || 0) !== variants.length) return fail("variant_not_found", 404);
   await env.DB.prepare(
-    `INSERT INTO players(uuid, username) VALUES(?, ?) ON CONFLICT(uuid) DO NOTHING`,
-  ).bind(player, username || "Player").run();
+    `INSERT INTO players(uuid, username, updated_at) VALUES(?, ?, ?)
+     ON CONFLICT(uuid) DO UPDATE SET username = excluded.username, updated_at = excluded.updated_at`,
+  ).bind(player, username || "Player", now()).run();
   await env.DB.batch(variants.map(id => env.DB.prepare(
     "INSERT OR IGNORE INTO player_cosmetics(player_uuid, variant_id, expires_at) VALUES(?, ?, ?)",
   ).bind(player, id, body.expires_at || null)));
