@@ -14,7 +14,7 @@ on:
       - ".github/workflows/ryclient-game-mods.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ryclient-game-mods
@@ -122,13 +122,43 @@ jobs:
           path: dist
           merge-multiple: false
 
+      - name: Resolve current stable Ornithe loader for Minecraft 1.8.9
+        shell: bash
+        run: |
+          curl -fsSL "https://meta.ornithemc.net/v2/versions/loader/1.8.9" -o /tmp/ornithe-loader.json
+          loader_version="$(python -c 'import json; d=json.load(open("/tmp/ornithe-loader.json", encoding="utf-8")); rows=[x for x in d if x.get("loader", {}).get("stable")]; rows=rows or d; print(rows[0]["loader"]["version"] if rows else "")')"
+          if [ -z "$loader_version" ]; then
+            echo "Ornithe metadata returned no loader version for Minecraft 1.8.9"
+            exit 1
+          fi
+          echo "RYCLIENT_ORNITHE_LOADER_VERSION=$loader_version" >> "$GITHUB_ENV"
+          echo "Using Ornithe loader $loader_version"
+
       - name: Create and verify RyClient 1.8.9 package
         run: python ryclient/client-mods/package-1.8.9.py
 
-      - name: Upload verified RyClient 1.8.9 package
+      - name: Commit launcher package and jars to source branch
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        env:
+          TARGET_REF: ${{ github.head_ref || github.ref_name }}
+        run: |
+          git -C ryclient fetch origin "$TARGET_REF"
+          git -C ryclient checkout -B "$TARGET_REF" "origin/$TARGET_REF"
+          git -C ryclient add launcher-assets
+          if git -C ryclient diff --cached --quiet; then
+            echo "Launcher assets are already up to date"
+            exit 0
+          fi
+          git -C ryclient -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Update RyClient 1.8.9 launcher payload [skip ci]"
+          git -C ryclient push origin "HEAD:$TARGET_REF"
+
+      - name: Upload verified RyClient 1.8.9 launcher package
         uses: actions/upload-artifact@v4
         with:
           name: ryclient-1.8.9
-          path: ryclient-1.8.9.zip
+          path: |
+            ryclient-1.8.9.zip
+            ryclient/launcher-assets/**
           if-no-files-found: error
           retention-days: 30
