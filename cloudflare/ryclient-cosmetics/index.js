@@ -673,8 +673,15 @@ async function adminCreateBundle(request, env) {
 
 async function adminGrantCosmetics(request, env) {
   const body = await request.json().catch(() => null);
-  const player = canonicalUuid(body?.player_uuid);
-  if (!player || !Array.isArray(body?.variant_ids) || body.variant_ids.length < 1 || body.variant_ids.length > 100) return fail("invalid_grant_payload");
+  const username = String(body?.username || "").trim().slice(0, 16);
+  let player = canonicalUuid(body?.player_uuid);
+  if (!player && username) {
+    const registered = await env.DB.prepare(
+      "SELECT uuid FROM players WHERE lower(username) = lower(?) ORDER BY updated_at DESC LIMIT 1",
+    ).bind(username).first();
+    player = canonicalUuid(registered?.uuid);
+  }
+  if (!player || !Array.isArray(body?.variant_ids) || body.variant_ids.length < 1 || body.variant_ids.length > 100) return fail("player_or_variants_not_found", 404);
   const variants = [...new Set(body.variant_ids.map(Number))];
   if (variants.some(id => !Number.isSafeInteger(id) || id < 1)) return fail("invalid_variant_ids");
   const placeholders = variants.map(() => "?").join(",");
@@ -682,7 +689,7 @@ async function adminGrantCosmetics(request, env) {
   if (Number(existing?.count || 0) !== variants.length) return fail("variant_not_found", 404);
   await env.DB.prepare(
     `INSERT INTO players(uuid, username) VALUES(?, ?) ON CONFLICT(uuid) DO NOTHING`,
-  ).bind(player, String(body.username || "Player").slice(0, 16)).run();
+  ).bind(player, username || "Player").run();
   await env.DB.batch(variants.map(id => env.DB.prepare(
     "INSERT OR IGNORE INTO player_cosmetics(player_uuid, variant_id, expires_at) VALUES(?, ?, ?)",
   ).bind(player, id, body.expires_at || null)));
