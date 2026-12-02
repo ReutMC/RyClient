@@ -1,0 +1,12 @@
+{
+  "versions": {
+    "1.8.9": {
+      "ornithe": [
+        {
+          "path": "https://raw.githubusercontent.com/ReutMC/RyClient/feat/ryclient-in-game-branding/launcher-assets/ryclient-1.8.9.mrpack",
+          "sha1": "ae493974f477d3e33be1bd181d147a3a1488a96b"
+        }
+      ]
+    }
+  }
+}

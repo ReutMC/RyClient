@@ -1,0 +1,183 @@
+name: RyClient official cosmetics inventory
+
+on:
+  push:
+    branches:
+      - feat/ryclient-in-game-branding
+    paths:
+      - ".github/workflows/ryclient-cosmetics-inventory.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch and join the public OneClient catalogues
+        shell: bash
+        run: |
+          python - <<'PY'
+          import concurrent.futures
+          import json
+          import time
+          import urllib.request
+          from pathlib import Path
+
+          BASE = "https://plus.polyfrost.org"
+          HEADERS = {"Accept": "application/json", "User-Agent": "RyClient-Cosmetics-Migration/1.0"}
+
+          def get_json(path):
+              request = urllib.request.Request(BASE + path, headers=HEADERS)
+              last_error = None
+              for attempt in range(4):
+                  try:
+                      with urllib.request.urlopen(request, timeout=45) as response:
+                          return json.load(response)
+                  except Exception as error:
+                      last_error = error
+                      if attempt < 3:
+                          time.sleep(2 ** attempt)
+              raise RuntimeError(f"GET {path} failed: {last_error}")
+
+          products = []
+          page, total_pages = 1, 1
+          while page <= total_pages:
+              payload = get_json(f"/cosmetics/search?page={page}&nb=100&sort=newest")
+              products.extend(payload.get("results") or [])
+              pagination = payload.get("pagination") or {}
+              total_pages = int(pagination.get("total_pages", page))
+              if not payload.get("results"):
+                  break
+              page += 1
+              if page > 100:
+                  raise RuntimeError("Unexpectedly large store catalogue")
+
+          client_catalog = get_json("/cosmetics")
+          groups = client_catalog.get("cosmetics") or []
+          def fetch_view(item):
+              return str(item["id"]), get_json(f"/cosmetics/view/{int(item['id'])}")
+
+          # Fetch every view so every store product can be joined to the exact
+          # renderer group by variant IDs (store product IDs are not group IDs).
+          views = {}
+          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+              for key, view in pool.map(fetch_view, products):
+                  views[key] = view
+
+          purchased_names = {"spirit fox", "light wings", "ufo pet"}
+          def final_price(item):
+              sale = item.get("sale") or {}
+              price = sale.get("price")
+              if price is None:
+                  price = item.get("base_price")
+              return None if price is None else float(price)
+
+          group_variants = {
+              str(group.get("id")): {int(v["id"]) for v in group.get("variants", []) if v.get("id") is not None}
+              for group in groups
+          }
+          product_groups = {}
+          unmatched_products = []
+          for item in products:
+              view = views.get(str(item["id"]), {})
+              variant_rows = view.get("variants") or []
+              variant_ids = {int(v["id"]) for v in variant_rows if v.get("id") is not None}
+              if not variant_ids:
+                  variant_ids = {int(item["id"])}
+              matches = [group for group in groups
+                         if group_variants.get(str(group.get("id")), set()) & variant_ids]
+              if len(matches) == 1:
+                  product_groups[str(item["id"])] = matches[0]
+              else:
+                  unmatched_products.append({
+                      "product_id": item["id"], "name": item.get("name"),
+                      "variant_ids": sorted(variant_ids),
+                      "matched_group_ids": [g.get("id") for g in matches],
+                  })
+
+          matched_group_ids = {str(g.get("id")) for g in product_groups.values()}
+          unmatched_groups = [
+              {"id": g.get("id"), "name": g.get("name"), "type": g.get("type"),
+               "variant_ids": sorted(group_variants[str(g.get("id"))])}
+              for g in groups if str(g.get("id")) not in matched_group_ids
+          ]
+
+          selected = []
+          for item in products:
+              name = str(item.get("name") or "").strip()
+              folded = name.casefold()
+              price = final_price(item)
+              is_free = price is not None and price <= 0
+              is_purchased = folded in purchased_names
+              if not (is_free or is_purchased):
+                  continue
+              group = product_groups.get(str(item["id"]))
+              if group is None:
+                  raise RuntimeError(f"Could not join selected product {name!r} to renderer catalog")
+              selected.append({
+                  "store_product": item,
+                  "store_view": views[str(item["id"])],
+                  "cosmetic_group": group,
+                  "final_price": price,
+                  "is_free": is_free,
+                  "is_user_purchased": is_purchased,
+              })
+
+          missing = sorted(name for name in purchased_names
+                           if not any(row["store_product"]["name"].casefold() == name for row in selected))
+          output = Path("upstream-cosmetics")
+          output.mkdir(exist_ok=True)
+          (output / "store-search.json").write_text(json.dumps({
+              "pagination": {"pages": total_pages, "products": len(products)},
+              "products": products,
+          }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          (output / "client-catalog.json").write_text(
+              json.dumps(client_catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          (output / "all-store-views.json").write_text(
+              json.dumps(views, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          (output / "selected-cosmetics.json").write_text(
+              json.dumps(selected, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          (output / "catalog-gaps.json").write_text(json.dumps({
+              "unmatched_store_products": unmatched_products,
+              "unmatched_renderer_groups": unmatched_groups,
+          }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+          summary = {
+              "store_products": len(products),
+              "renderer_groups": len(groups),
+              "matched_store_products": len(product_groups),
+              "unmatched_store_products": unmatched_products,
+              "unmatched_renderer_groups": unmatched_groups,
+              "selected_items": len(selected),
+              "free_items": sum(row["is_free"] for row in selected),
+              "purchased_matches": [row["store_product"]["name"] for row in selected if row["is_user_purchased"]],
+              "purchased_names_not_found": missing,
+              "items": [{
+                  "store_product_id": row["store_view"].get("store_product_id"),
+                  "product_id": row["store_product"]["id"],
+                  "cosmetic_group_id": row["cosmetic_group"]["id"],
+                  "name": row["cosmetic_group"]["name"],
+                  "type": row["cosmetic_group"]["type"],
+                  "final_price": row["final_price"],
+                  "variants": [{
+                      "id": v.get("id"), "name": v.get("name"), "model": v.get("model"),
+                      "url": v.get("url"), "hash": v.get("hash"),
+                      "allowed_slots": v.get("allowed_slots"),
+                  } for v in row["cosmetic_group"].get("variants", [])],
+              } for row in selected],
+          }
+          print("RYCLIENT_UPSTREAM_COSMETICS_SUMMARY=" + json.dumps(summary, ensure_ascii=False))
+          if missing:
+              raise RuntimeError("Could not find these requested purchased cosmetics: " + ", ".join(missing))
+          if unmatched_products:
+              raise RuntimeError("Some store products could not be joined to renderer cosmetics; inspect catalog-gaps.json")
+          PY
+
+      - name: Upload joined catalogue snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: ryclient-upstream-cosmetics
+          path: upstream-cosmetics/*.json
+          if-no-files-found: error
+          retention-days: 7

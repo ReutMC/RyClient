@@ -106,7 +106,35 @@ impl VersionsManager {
     }
 
     pub async fn metadata(&self, meta_url_base: &str) -> Vec<VersionMetadata> {
-        self.manifest.read().await.metadata(meta_url_base)
+        let mut metadata = self.manifest.read().await.metadata(meta_url_base);
+
+        // RyClient 1.8.9 is shipped as an Ornithe profile with its own bundle.
+        // Keep it selectable even when the upstream OneClient version feed
+        // does not list this legacy profile.
+        if let Some(entry) = metadata.iter_mut().find(|entry| {
+            entry.mc_version().as_deref() == Some("1.8.9")
+                && entry.loader.as_deref() == Some("ornithe")
+        }) {
+            entry.name = "RyClient".to_string();
+            entry.long_description = Some(
+                "RyClient for Minecraft 1.8.9 using Ornithe. Java 25 is required.".to_string(),
+            );
+        } else {
+            metadata.push(VersionMetadata {
+                major_version: 8,
+                minor_version: Some(9),
+                patch_version: None,
+                loader: Some("ornithe".to_string()),
+                name: "RyClient".to_string(),
+                art_url: None,
+                long_description: Some(
+                    "RyClient for Minecraft 1.8.9 using Ornithe. Java 25 is required.".to_string(),
+                ),
+                tags: vec!["RyClient".to_string(), "Ornithe".to_string()],
+            });
+        }
+
+        metadata
     }
 
     pub async fn arts(&self, meta_url_base: &str) -> VersionArts {

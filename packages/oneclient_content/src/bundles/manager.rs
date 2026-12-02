@@ -287,7 +287,7 @@ impl BundlesManager {
 
         let file_name = remote_file_name(&entry.remote_path).to_string();
         let disk_path = bundles_root.join("bundles").join(archive);
-        let remote_url = format!("{}{}", ctx.net.config().meta_url_base, entry.remote_path);
+        let remote_url = bundle_remote_url(&ctx.net.config().meta_url_base, &entry.remote_path);
 
         let download = if oneclient_net::matches_on_disk(&disk_path, &entry.sha1).await {
             None
@@ -375,9 +375,47 @@ impl BundlesManager {
             return Ok(None);
         };
 
+        let mut manifest: RemoteBundleManifest = fetched.json()?;
+        let mut changed = fetched.changed;
+
+        // RyClient's 1.8.9 Ornithe bundle is hosted separately from the
+        // upstream OneClient catalogue. Keep all other upstream entries intact.
+        const RYCLIENT_MANIFEST_URL: &str =
+            "https://raw.githubusercontent.com/ReutMC/RyClient/feat/ryclient-in-game-branding/launcher-assets/metadata.json";
+        let ryclient_cache = paths::bundles_dir()?.join("ryclient-metadata.json");
+        match fetch_cached(&ctx.net, RYCLIENT_MANIFEST_URL, &ryclient_cache, EtagPolicy::CommitNow).await {
+            Ok(Some(fetched_ryclient)) => {
+                match fetched_ryclient.json::<RemoteBundleManifest>() {
+                    Ok(ryclient_manifest) => {
+                        changed |= fetched_ryclient.changed;
+                        for (mc_version, loaders) in ryclient_manifest.versions {
+                            let target = manifest.versions.entry(mc_version.clone()).or_default();
+                            for (loader, entries) in loaders {
+                                if mc_version == "1.8.9" && loader == "ornithe" {
+                                    // This is the RyClient profile, not an add-on to
+                                    // the upstream OneClient 1.8.9 bundle list.
+                                    target.insert(loader, entries);
+                                } else {
+                                    let existing = target.entry(loader).or_default();
+                                    for entry in entries {
+                                        if !existing.iter().any(|item| item.path == entry.path) {
+                                            existing.push(entry);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Err(err) => tracing::warn!(error = %err, "could not parse RyClient launcher bundle metadata"),
+                }
+            }
+            Ok(None) => tracing::debug!("RyClient launcher bundle metadata is not cached yet"),
+            Err(err) => tracing::warn!(error = %err, "could not fetch RyClient launcher bundle metadata"),
+        }
+
         Ok(Some(FetchedManifest {
-            manifest: fetched.json()?,
-            changed: fetched.changed,
+            manifest,
+            changed,
             etag: fetched.etag,
         }))
     }
@@ -386,6 +424,14 @@ impl BundlesManager {
 impl Default for BundlesManager {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+fn bundle_remote_url(meta_url_base: &str, remote_path: &str) -> String {
+    if remote_path.starts_with("https://") || remote_path.starts_with("http://") {
+        remote_path.to_string()
+    } else {
+        format!("{meta_url_base}{remote_path}")
     }
 }
 

@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, feat/ryclient-cloudflare-cosmetics]
   workflow_dispatch:
 
 permissions:
@@ -30,5 +30,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: RyClient-Windows-x64
-          path: target/release/bundle/nsis/*.exe
+          path: target/release/*-setup.exe
           if-no-files-found: error
