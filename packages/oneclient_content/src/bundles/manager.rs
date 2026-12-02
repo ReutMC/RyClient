@@ -381,7 +381,7 @@ impl BundlesManager {
         // RyClient's 1.8.9 Ornithe bundle is hosted separately from the
         // upstream OneClient catalogue. Keep all other upstream entries intact.
         const RYCLIENT_MANIFEST_URL: &str =
-            "https://raw.githubusercontent.com/ReutMC/RyClient/feat/ryclient-cloudflare-cosmetics/launcher-assets/metadata.json";
+            "https://raw.githubusercontent.com/ReutMC/RyClient/feat/ryclient-in-game-branding/launcher-assets/metadata.json";
         let ryclient_cache = paths::bundles_dir()?.join("ryclient-metadata.json");
         match fetch_cached(&ctx.net, RYCLIENT_MANIFEST_URL, &ryclient_cache, EtagPolicy::CommitNow).await {
             Ok(Some(fetched_ryclient)) => {
