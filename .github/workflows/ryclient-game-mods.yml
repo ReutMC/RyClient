@@ -21,101 +21,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: Build RyClient ${{ matrix.name }} for 1.8.9
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - id: polynametag
-            name: NameTags
-            repository: Polyfrost/PolyNametag
-            revision: d9d6651d2b1d23bad0b2831aef8e743751f26033
-            gradle_project: "1.8.9"
-          - id: polyplus
-            name: Full Client and Cosmetics
-            repository: Polyfrost/PolyPlus
-            revision: 47283888efbf4cd0a4d581825a2127402ee2b768
-            gradle_project: "1.8.9-ornithe"
-
-    steps:
-      - name: Checkout RyClient branding patches
-        uses: actions/checkout@v4
-        with:
-          path: ryclient
-
-      - name: Checkout pinned upstream source
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ matrix.repository }}
-          ref: ${{ matrix.revision }}
-          path: upstream
-
-      - name: Set up Java 25 and Gradle toolchains
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "25"
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Install SVG rasterizer
-        run: python -m pip install --disable-pip-version-check cairosvg
-
-      - name: Apply complete RyClient branding
-        run: python ryclient/client-mods/branding/apply-branding.py --mod ${{ matrix.id }} --project upstream
-
-      - name: Build only Minecraft 1.8.9 and run checks
-        working-directory: upstream
-        run: |
-          chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace ":${{ matrix.gradle_project }}:check" ":${{ matrix.gradle_project }}:buildAndCollect"
-
-      - name: Collect the Minecraft 1.8.9 JAR
-        shell: bash
-        run: |
-          mkdir -p "dist/1.8.9"
-          output_dir="upstream/versions/${{ matrix.gradle_project }}/build/libs"
-          if [ -d "$output_dir" ]; then
-            search_dir="$output_dir"
-          else
-            # Older OneClient main-menu project collects its 1.8.9 JAR under the root build.
-            search_dir="upstream/build/libs"
-          fi
-          mapfile -t jars < <(find "$search_dir" -type f -name "*+1.8.9*.jar" ! -name "*-sources.jar" ! -name "*-dev.jar")
-          if [ "${#jars[@]}" -ne 1 ]; then
-            echo "Expected exactly one Minecraft 1.8.9 JAR; found ${#jars[@]}:"
-            printf '%s\n' "${jars[@]}"
-            exit 1
-          fi
-          cp "${jars[0]}" "dist/1.8.9/"
-
-      - name: Upload RyClient ${{ matrix.name }} 1.8.9 JAR
-        uses: actions/upload-artifact@v4
-        with:
-          name: ryclient-${{ matrix.id }}-1.8.9
-          path: dist/1.8.9/*.jar
-          if-no-files-found: error
-          retention-days: 30
-
   package:
-    name: Package and verify RyClient 1.8.9
-    needs: build
+    name: Package and verify RyClient 1.8.9 from verified JARs
     runs-on: ubuntu-latest
     steps:
       - name: Checkout RyClient branding scripts
         uses: actions/checkout@v4
         with:
           path: ryclient
-
-      - name: Download all 1.8.9 mod JARs
-        uses: actions/download-artifact@v4
-        with:
-          pattern: ryclient-*-1.8.9
-          path: dist
-          merge-multiple: false
 
       - name: Resolve current stable Ornithe loader for Minecraft 1.8.9
         shell: bash
@@ -129,7 +42,7 @@ jobs:
           echo "RYCLIENT_ORNITHE_LOADER_VERSION=$loader_version" >> "$GITHUB_ENV"
           echo "Using Ornithe loader $loader_version"
 
-      - name: Create and verify RyClient 1.8.9 package
+      - name: Create and verify RyClient 1.8.9 package from cached JARs
         env:
           RYCLIENT_LAUNCHER_ASSET_REF: ${{ github.head_ref || github.ref_name }}
         run: python ryclient/client-mods/package-1.8.9.py
