@@ -1,0 +1,12 @@
+{
+  "versions": {
+    "1.8.9": {
+      "ornithe": [
+        {
+          "path": "https://raw.githubusercontent.com/ReutMC/RyClient/feat/ryclient-cloudflare-cosmetics/launcher-assets/ryclient-1.8.9.mrpack",
+          "sha1": "2063b6cb096222ebb0497e16118d723b7b44e855"
+        }
+      ]
+    }
+  }
+}
