@@ -356,6 +356,7 @@ object RyClientCosmeticsAuth {
         "src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CosmeticCatalog.kt",
         "src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CosmeticStore.kt",
         "src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/BundleCatalog.kt",
+        "src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/BillingService.kt",
         "src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/outfits/OutfitApi.kt",
         "src/main/kotlin/org/polyfrost/polyplus/client/gui/CoverImageCache.kt",
     ]
