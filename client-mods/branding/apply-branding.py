@@ -365,9 +365,9 @@ object RyClientCosmeticsAuth {
     cover_cache = project / "src/main/kotlin/org/polyfrost/polyplus/client/gui/CoverImageCache.kt"
     replace(
         cover_cache,
-        "package org.polyfrost.polyplus.client.gui\\n",
-        "package org.polyfrost.polyplus.client.gui\\n\\n"
-        "import org.polyfrost.polyplus.client.cosmetics.RyClientCosmeticsAuth\\n",
+        "package org.polyfrost.polyplus.client.gui\n",
+        "package org.polyfrost.polyplus.client.gui\n\n"
+        "import org.polyfrost.polyplus.client.cosmetics.RyClientCosmeticsAuth\n",
     )
 
     # Route authorized requests to the Worker with its separate Mojang-verified token.
