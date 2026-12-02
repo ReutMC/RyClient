@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import hashlib
 import json
+import os
+import shutil
 import sys
 import zipfile
 from pathlib import Path
@@ -10,6 +13,7 @@ CLIENT_MODS = Path(__file__).resolve().parent
 DIST = Path("dist")
 OUT = Path("ryclient-1.8.9.zip")
 README = CLIENT_MODS / "1.8.9" / "README.txt"
+LAUNCHER_ASSETS = CLIENT_MODS.parent / "launcher-assets"
 
 
 def one_jar(folder: Path) -> Path:
@@ -124,7 +128,76 @@ def main() -> None:
         add_renamed(zf, oneclient, "optional-alternative-menu", "RyClient-Classic-Menu")
         zf.write(README, "README.txt")
 
+    # The launcher pulls this manifest from GitHub after the PR is merged.
+    # Jar files are also committed by the CI workflow, so the URLs stay public.
+    ornithe_version = os.environ.get("RYCLIENT_ORNITHE_LOADER_VERSION", "").strip()
+    if not ornithe_version:
+        raise RuntimeError("RYCLIENT_ORNITHE_LOADER_VERSION is required to build the launcher package")
+
+    LAUNCHER_ASSETS.mkdir(parents=True, exist_ok=True)
+    launcher_files = [
+        ("RyClient.jar", polyplus, True, "RyClient full client"),
+        ("RyClient-NameTags.jar", nametag, True, "RyClient NameTags"),
+        ("RyClient-Classic-Menu.jar", oneclient, False, "Optional classic menu"),
+    ]
+
+    mrpack_files = []
+    for file_name, jar_path, enabled, display_name in launcher_files:
+        destination = LAUNCHER_ASSETS / file_name
+        shutil.copy2(jar_path, destination)
+        data = destination.read_bytes()
+        mrpack_files.append({
+            "path": f"mods/{file_name}",
+            "hashes": {"sha1": hashlib.sha1(data).hexdigest()},
+            "downloads": [
+                f"https://raw.githubusercontent.com/ReutMC/RyClient/main/launcher-assets/{file_name}"
+            ],
+            "fileSize": len(data),
+            "enabled": enabled,
+            "hidden": False,
+            "type": "normal",
+            "overrides": {"name": display_name, "authors": ["RyClient"]},
+        })
+
+    mrpack_manifest = {
+        "formatVersion": 1,
+        "game": "minecraft",
+        "name": "RyClient",
+        "versionId": "1.8.9",
+        "summary": "RyClient full client for Minecraft 1.8.9 (Ornithe)",
+        "category": "client",
+        "enabled": True,
+        "javaVersionOverride": 25,
+        "dependencies": {
+            "minecraft": "1.8.9",
+            "ornithe": ornithe_version,
+        },
+        "files": mrpack_files,
+    }
+
+    mrpack_path = LAUNCHER_ASSETS / "ryclient-1.8.9.mrpack"
+    with zipfile.ZipFile(mrpack_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as pack:
+        pack.writestr("modrinth.index.json", json.dumps(mrpack_manifest, indent=2))
+
+    mrpack_sha1 = hashlib.sha1(mrpack_path.read_bytes()).hexdigest()
+    launcher_metadata = {
+        "versions": {
+            "1.8.9": {
+                "ornithe": [{
+                    "path": "https://raw.githubusercontent.com/ReutMC/RyClient/main/launcher-assets/ryclient-1.8.9.mrpack",
+                    "sha1": mrpack_sha1,
+                }]
+            }
+        }
+    }
+    (LAUNCHER_ASSETS / "metadata.json").write_text(
+        json.dumps(launcher_metadata, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
     print(f"Created {OUT} ({OUT.stat().st_size} bytes)")
+    print(f"Created launcher pack {mrpack_path} ({mrpack_path.stat().st_size} bytes)")
+    print(f"Ornithe loader version: {ornithe_version}")
     with zipfile.ZipFile(OUT) as zf:
         print("\n".join(zf.namelist()))
 
