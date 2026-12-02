@@ -249,8 +249,8 @@ def main() -> None:
     ]
     discovered_ids = set().union(*(set(dep["mod_ids"]) for dep in dependencies))
     required_ids = {
-        "oneconfigv1", "polycompose", "fabric-language-kotlin",
-        "pylon", "osl-keybinds",
+        "oneconfigv1", "polycompose", "fabric-language-kotlin", "pylon",
+        "osl-keybinds", "osl-core", "osl-resource-loader", "osl-localization",
     }
     missing_ids = required_ids - discovered_ids
     if missing_ids:
