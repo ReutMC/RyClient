@@ -339,8 +339,14 @@ object RyClientCosmeticsAuth {
     authorization = project / "src/main/kotlin/org/polyfrost/polyplus/client/network/http/PolyAuthorization.kt"
     replace(
         authorization,
+        "package org.polyfrost.polyplus.client.network.http\n",
+        "package org.polyfrost.polyplus.client.network.http\n\n"
+        "import org.polyfrost.polyplus.client.cosmetics.RyClientCosmeticsAuth\n",
+    )
+    replace(
+        authorization,
         '        LOGGER.info("Successfully authorized as $playerName")',
-        '        org.polyfrost.polyplus.client.cosmetics.RyClientCosmeticsAuth.authenticate(serverId, playerName)\n'
+        '        RyClientCosmeticsAuth.authenticate(serverId, playerName)\n'
         '        LOGGER.info("Successfully authorized as $playerName")',
     )
 
