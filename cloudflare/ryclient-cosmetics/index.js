@@ -637,7 +637,13 @@ async function adminCreateCosmetic(request, env) {
     String(v.hash || ""),
   ));
   await env.DB.batch(statements);
-  return reply({ id: result.id }, 201);
+  const createdVariants = await env.DB.prepare(
+    "SELECT id FROM cosmetic_variants WHERE cosmetic_id = ? ORDER BY variant_order, id",
+  ).bind(result.id).all();
+  return reply({
+    id: result.id,
+    variant_ids: (createdVariants.results || []).map((variant) => Number(variant.id)),
+  }, 201);
 }
 
 async function adminCreateBundle(request, env) {
