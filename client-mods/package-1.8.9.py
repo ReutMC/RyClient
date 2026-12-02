@@ -189,7 +189,7 @@ def main() -> None:
         "versions": {
             "1.8.9": {
                 "ornithe": [{
-                    "path": "https://raw.githubusercontent.com/ReutMC/RyClient/main/launcher-assets/ryclient-1.8.9.mrpack",
+                    "path": f"{asset_base}/ryclient-1.8.9.mrpack",
                     "sha1": mrpack_sha1,
                 }]
             }
