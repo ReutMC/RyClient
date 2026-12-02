@@ -17,15 +17,17 @@ OUT = Path("ryclient-1.8.9.zip")
 README = CLIENT_MODS / "1.8.9" / "README.txt"
 LAUNCHER_ASSETS = CLIENT_MODS.parent / "launcher-assets"
 
-# Known-good Modrinth releases tested together for Minecraft 1.8.9 + Ornithe.
-# OSL embeds its individual modules (including osl-keybinds) as nested jars.
+# Pin libraries tested together for Minecraft 1.8.9 + Ornithe.
+# OSL's universal JAR contains many versions of each module; only extract the
+# module variants whose Minecraft constraints include 1.8.9.
+TARGET_MINECRAFT = "1.8.9"
 MODRINTH_DEPENDENCIES = [
     ("OneConfig", "qX0lsG8i", {"oneconfigv1", "oneconfig"}),
     ("PolyCompose", "hexiUoUr", {"polycompose"}),
     ("Fabric Language Kotlin", "SKW1BTL3", {"fabric-language-kotlin"}),
     ("Pylon", "pnIcE2ML", {"pylon"}),
-    ("Ornithe Standard Libraries", "rbQO9s4r", {"osl-keybinds"}),
 ]
+OSL_DEPENDENCY = ("Ornithe Standard Libraries", "rbQO9s4r")
 
 
 def mod_ids_from_jar_bytes(data: bytes, depth: int = 0) -> set[str]:
@@ -55,6 +57,123 @@ def mod_ids_from_jar_bytes(data: bytes, depth: int = 0) -> set[str]:
     except (OSError, zipfile.BadZipFile, json.JSONDecodeError, KeyError):
         return ids
     return ids
+
+
+def mod_metadata_from_jar_bytes(data: bytes) -> dict | None:
+    """Read the root Fabric/Ornithe mod metadata from one JAR."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as jar:
+            for metadata_name in ("fabric.mod.json", "ornithe.mod.json"):
+                if metadata_name in jar.namelist():
+                    return json.loads(jar.read(metadata_name))
+    except (OSError, zipfile.BadZipFile, json.JSONDecodeError):
+        pass
+    return None
+
+
+def _minecraft_version_tuple(value: str) -> tuple[int, int, int] | None:
+    # OSL metadata uses release versions and snapshot/pre-release labels such
+    # as 1.8-alpha.14.27.a. For 1.8.9 selection, the numeric release prefix is
+    # sufficient: 1.8 snapshots precede 1.8.9 and 1.9 snapshots follow it.
+    match = __import__("re").match(r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?", value)
+    if not match:
+        return None
+    return tuple(int(part or 0) for part in match.groups())
+
+
+def minecraft_constraint_supports(expression: str, target: str = TARGET_MINECRAFT) -> bool:
+    target_version = _minecraft_version_tuple(target)
+    if target_version is None:
+        raise RuntimeError(f"Invalid target Minecraft version: {target}")
+    if not expression or expression == "*":
+        return True
+    predicates = __import__("re").findall(r"(>=|<=|>|<|=)\s*([^\s]+)", expression)
+    if not predicates:
+        parsed = _minecraft_version_tuple(expression)
+        return parsed == target_version
+    for operator, version_text in predicates:
+        version = _minecraft_version_tuple(version_text)
+        if version is None:
+            raise RuntimeError(f"Cannot parse Minecraft constraint: {expression}")
+        if operator == ">=" and not target_version >= version:
+            return False
+        if operator == "<=" and not target_version <= version:
+            return False
+        if operator == ">" and not target_version > version:
+            return False
+        if operator == "<" and not target_version < version:
+            return False
+        if operator == "=" and not target_version == version:
+            return False
+    return True
+
+
+def extract_compatible_osl_modules(osl_bundle: dict, required_ids: set[str]) -> list[dict]:
+    """Extract only the OSL nested module variants compatible with 1.8.9."""
+    bundle_bytes = osl_bundle["path"].read_bytes()
+    candidates: dict[str, list[tuple[str, bytes, dict]]] = {}
+    try:
+        with zipfile.ZipFile(io.BytesIO(bundle_bytes)) as bundle:
+            root_metadata = mod_metadata_from_jar_bytes(bundle_bytes)
+            if not root_metadata or root_metadata.get("id") != "osl":
+                raise RuntimeError("The downloaded OSL archive does not have root mod id 'osl'")
+            for nested in root_metadata.get("jars", []):
+                nested_path = nested.get("file") if isinstance(nested, dict) else None
+                if not nested_path or nested_path not in bundle.namelist():
+                    continue
+                nested_bytes = bundle.read(nested_path)
+                metadata = mod_metadata_from_jar_bytes(nested_bytes)
+                if not metadata:
+                    continue
+                mod_id = metadata.get("id")
+                if not isinstance(mod_id, str) or not mod_id.startswith("osl-"):
+                    continue
+                minecraft = str(metadata.get("depends", {}).get("minecraft", "*"))
+                if minecraft_constraint_supports(minecraft):
+                    candidates.setdefault(mod_id, []).append((nested_path, nested_bytes, metadata))
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise RuntimeError(f"Could not inspect the OSL archive: {exc}") from exc
+
+    selected: dict[str, tuple[str, bytes, dict]] = {}
+    pending = list(required_ids)
+    while pending:
+        mod_id = pending.pop()
+        if mod_id in selected:
+            continue
+        options = candidates.get(mod_id, [])
+        if len(options) != 1:
+            found = [
+                (item[2].get("version"), item[0])
+                for item in options
+            ]
+            raise RuntimeError(
+                f"Expected exactly one OSL {mod_id} module for Minecraft {TARGET_MINECRAFT}; "
+                f"found {found}"
+            )
+        selected[mod_id] = options[0]
+        metadata = options[0][2]
+        for dependency_id in metadata.get("depends", {}):
+            if dependency_id.startswith("osl-") and dependency_id not in selected:
+                pending.append(dependency_id)
+
+    dependency_dir = DIST / "ryclient-dependencies-1.8.9"
+    dependency_dir.mkdir(parents=True, exist_ok=True)
+    modules = []
+    for mod_id, (nested_path, data, metadata) in sorted(selected.items()):
+        filename = Path(nested_path).name
+        destination = dependency_dir / filename
+        destination.write_bytes(data)
+        modules.append({
+            "label": f"OSL {mod_id}",
+            "version": metadata.get("version", ""),
+            "filename": filename,
+            "path": destination,
+            "sha1": hashlib.sha1(data).hexdigest(),
+            "size": len(data),
+            "mod_ids": [mod_id],
+            "hosted_in_launcher": True,
+        })
+    return modules
 
 
 def download_modrinth_dependency(label: str, version_id: str, expected_ids: set[str]) -> dict:
@@ -163,16 +282,6 @@ def add_renamed(zf: zipfile.ZipFile, jar_path: Path, folder: str, label: str) ->
 
 
 def main() -> None:
-    # The classic menu is optional and its pinned upstream currently depends on
-    # a plugin version that is no longer resolvable. Reuse the already-verified,
-    # branded JAR committed in launcher-assets instead of blocking the full client.
-    classic_build = DIST / "ryclient-oneclient-1.8.9"
-    classic_cached = LAUNCHER_ASSETS / "RyClient-Classic-Menu.jar"
-    oneclient = (
-        one_jar_or_verified_cache(classic_build, classic_cached)
-        if classic_build.is_dir() or classic_cached.is_file()
-        else None
-    )
     nametag = one_jar_or_verified_cache(
         DIST / "ryclient-polynametag-1.8.9",
         LAUNCHER_ASSETS / "RyClient-NameTags.jar",
@@ -181,19 +290,6 @@ def main() -> None:
         DIST / "ryclient-polyplus-1.8.9",
         LAUNCHER_ASSETS / "RyClient.jar",
     )
-
-    if oneclient is not None:
-        legacy = validate_jar(oneclient, "oneclient", "RyClient Classic Menu")
-        try:
-            legacy_mod = json.loads(legacy.read("fabric.mod.json"))
-            if "polyplus" not in legacy_mod.get("breaks", {}):
-                raise RuntimeError("The classic menu is no longer marked as conflicting with the full RyClient mod")
-            if "assets/ryclient/mainmenu/logo.svg" not in legacy.namelist():
-                raise RuntimeError("RyClient classic menu logo is missing")
-            if "ONECLIENT" in legacy.read("assets/ryclient/mainmenu/logo.svg").decode("utf-8").upper():
-                raise RuntimeError("Legacy menu logo still contains old branding")
-        finally:
-            legacy.close()
 
     tags = validate_jar(nametag, "polynametag", "RyClient NameTags")
     try:
@@ -241,21 +337,41 @@ def main() -> None:
     finally:
         full.close()
 
-    # Include every runtime dependency that Fabric Loader previously reported
-    # missing. Pin tested 1.8.9/Ornithe files rather than using "latest" builds.
+    # Resolve OneConfig/PolyCompose's OSL dependencies, then recursively add
+    # the exact OSL module variants whose metadata supports Minecraft 1.8.9.
     dependencies = [
         download_modrinth_dependency(label, version_id, expected_ids)
         for label, version_id, expected_ids in MODRINTH_DEPENDENCIES
     ]
+    osl_roots: set[str] = set()
+    for dependency in dependencies:
+        metadata = mod_metadata_from_jar_bytes(dependency["path"].read_bytes())
+        if not metadata:
+            raise RuntimeError(f"Cannot read metadata from {dependency['filename']}")
+        osl_roots.update(
+            dependency_id
+            for dependency_id in metadata.get("depends", {})
+            if dependency_id.startswith("osl-")
+        )
+
+    osl_label, osl_version_id = OSL_DEPENDENCY
+    osl_bundle = download_modrinth_dependency(osl_label, osl_version_id, {"osl"})
+    osl_modules = extract_compatible_osl_modules(osl_bundle, osl_roots)
+    dependencies.extend(osl_modules)
+
     discovered_ids = set().union(*(set(dep["mod_ids"]) for dep in dependencies))
     required_ids = {
         "oneconfigv1", "polycompose", "fabric-language-kotlin", "pylon",
-        "osl-keybinds", "osl-core", "osl-resource-loader", "osl-localization",
-    }
+    } | osl_roots
+    required_ids.update(
+        module_id
+        for dependency in osl_modules
+        for module_id in dependency["mod_ids"]
+    )
     missing_ids = required_ids - discovered_ids
     if missing_ids:
         raise RuntimeError(f"Launcher dependencies are incomplete; missing mod ids: {sorted(missing_ids)}")
-    print("Verified 1.8.9 dependency mods:")
+    print("Verified Minecraft 1.8.9 dependency mods:")
     for dependency in dependencies:
         print(
             f"  {dependency['label']} {dependency['version']}: "
@@ -266,8 +382,6 @@ def main() -> None:
     with zipfile.ZipFile(OUT, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         add_renamed(zf, polyplus, "default-mods", "RyClient")
         add_renamed(zf, nametag, "default-mods", "RyClient-NameTags")
-        if oneclient is not None:
-            add_renamed(zf, oneclient, "optional-alternative-menu", "RyClient-Classic-Menu")
         for dependency in dependencies:
             zf.write(
                 dependency["path"],
@@ -292,8 +406,9 @@ def main() -> None:
         raise RuntimeError("RYCLIENT_LAUNCHER_ASSET_REF cannot be empty")
     asset_base = f"https://raw.githubusercontent.com/ReutMC/RyClient/{asset_ref}/launcher-assets"
 
-    if oneclient is not None:
-        launcher_files.append(("RyClient-Classic-Menu.jar", oneclient, False, "Optional classic menu"))
+    # Retire the conflicting classic menu from the launcher asset set so it
+    # cannot be accidentally installed alongside the full RyClient client.
+    (LAUNCHER_ASSETS / "RyClient-Classic-Menu.jar").unlink(missing_ok=True)
 
     mrpack_files = []
     for file_name, jar_path, enabled, display_name in launcher_files:
@@ -314,13 +429,23 @@ def main() -> None:
             "overrides": {"name": display_name, "authors": ["RyClient"]},
         })
 
-    # Modrinth-hosted libraries are kept on their original CDN URLs. Each entry
-    # carries the exact SHA-1 and size published by Modrinth.
+    # Official Modrinth libraries keep their CDN URLs. OSL modules are
+    # extracted from its universal archive and hosted as individual 1.8.9-only
+    # JARs in launcher-assets to avoid loading incompatible historic variants.
     for dependency in dependencies:
+        if dependency.get("hosted_in_launcher"):
+            osl_asset_dir = LAUNCHER_ASSETS / "osl"
+            osl_asset_dir.mkdir(parents=True, exist_ok=True)
+            destination = osl_asset_dir / dependency["filename"]
+            if dependency["path"].resolve() != destination.resolve():
+                shutil.copy2(dependency["path"], destination)
+            download_url = f"{asset_base}/osl/{dependency['filename']}"
+        else:
+            download_url = dependency["url"]
         mrpack_files.append({
             "path": f"mods/{dependency['filename']}",
             "hashes": {"sha1": dependency["sha1"]},
-            "downloads": [dependency["url"]],
+            "downloads": [download_url],
             "fileSize": dependency["size"],
             "env": {"client": "required", "server": "unsupported"},
         })
