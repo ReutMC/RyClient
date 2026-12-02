@@ -287,7 +287,7 @@ impl BundlesManager {
 
         let file_name = remote_file_name(&entry.remote_path).to_string();
         let disk_path = bundles_root.join("bundles").join(archive);
-        let remote_url = bundle_download_url(&ctx.net.config().meta_url_base, &entry.remote_path);
+        let remote_url = bundle_remote_url(&ctx.net.config().meta_url_base, &entry.remote_path);
 
         let download = if oneclient_net::matches_on_disk(&disk_path, &entry.sha1).await {
             None
