@@ -28,11 +28,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - id: oneclient
-            name: Classic Menu
-            repository: Polyfrost/OneClient
-            revision: c2b2bffae483ff7ec9e9c6316a65685118134825
-            gradle_project: "1.8.9"
           - id: polynametag
             name: NameTags
             repository: Polyfrost/PolyNametag
