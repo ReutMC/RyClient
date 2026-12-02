@@ -328,7 +328,9 @@ object RyClientCosmeticsAuth {
 
     suspend fun token(): String {
         cachedToken?.takeIf { System.currentTimeMillis() < expiresAtMs }?.let { return it }
-        PolyAuthorization.current()
+        // Force a fresh Mojang session join. PolyAuthorization invokes
+        // authenticate() again with the newly generated server ID.
+        PolyAuthorization.refresh()
         return cachedToken?.takeIf { System.currentTimeMillis() < expiresAtMs }
             ?: throw IllegalStateException("RyClient cosmetics authentication is unavailable")
     }
