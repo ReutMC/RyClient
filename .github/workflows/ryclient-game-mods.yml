@@ -136,7 +136,7 @@ jobs:
 
       - name: Create and verify RyClient 1.8.9 package
         env:
-          RYCLIENT_LAUNCHER_ASSET_REF: ${{ github.base_ref || github.ref_name }}
+          RYCLIENT_LAUNCHER_ASSET_REF: ${{ github.head_ref || github.ref_name }}
         run: python ryclient/client-mods/package-1.8.9.py
 
       - name: Commit launcher package and jars to source branch
