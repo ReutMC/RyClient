@@ -6,21 +6,17 @@ This is not a Forge 1.8.9 build.
 
 DEFAULT PROFILE
 ---------------
-Copy both JAR files from default-mods into the instance mods folder:
-- RyClient-*.jar
-- RyClient-NameTags-*.jar
+Copy EVERY JAR file from the default-mods folder into the instance mods folder.
+This includes:
+- RyClient.jar and RyClient-NameTags.jar
+- OneConfig, PolyCompose, Fabric Language Kotlin and Pylon
+- Only the OSL module JARs selected for Minecraft 1.8.9
 
-These provide the RyClient in-game client UI, cosmetics/social/wardrobe features,
-and RyClient player NameTags.
+Do not copy the OSL universal JAR: it contains module variants for many
+different Minecraft versions and is intentionally not shipped in this package.
 
-OPTIONAL ALTERNATIVE MENU
--------------------------
-The optional-alternative-menu folder contains the classic standalone RyClient
-title-screen mod. It is an alternative to the main RyClient mod, not an extra mod.
-
-Do NOT copy this JAR into the default profile together with RyClient: its legacy
-mod metadata explicitly declares a conflict with the cosmetics/lobby mod. Use it
-only in a separate profile where the default RyClient JAR is not installed.
+The standalone classic title-screen menu is not included because it conflicts
+with the full RyClient mod. Keep only the JARs from default-mods.
 
 RUNTIME
 -------
