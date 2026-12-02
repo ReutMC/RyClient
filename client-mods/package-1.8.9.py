@@ -59,21 +59,31 @@ def add_renamed(zf: zipfile.ZipFile, jar_path: Path, folder: str, label: str) ->
 
 
 def main() -> None:
-    oneclient = one_jar(DIST / "ryclient-oneclient-1.8.9")
+    # The classic menu is optional and its pinned upstream currently depends on
+    # a plugin version that is no longer resolvable. Reuse the already-verified,
+    # branded JAR committed in launcher-assets instead of blocking the full client.
+    classic_build = DIST / "ryclient-oneclient-1.8.9"
+    classic_jar = (
+        one_jar(classic_build)
+        if classic_build.exists()
+        else LAUNCHER_ASSETS / "RyClient-Classic-Menu.jar"
+    )
+    oneclient = classic_jar if classic_jar.is_file() else None
     nametag = one_jar(DIST / "ryclient-polynametag-1.8.9")
     polyplus = one_jar(DIST / "ryclient-polyplus-1.8.9")
 
-    legacy = validate_jar(oneclient, "oneclient", "RyClient Classic Menu")
-    try:
-        legacy_mod = json.loads(legacy.read("fabric.mod.json"))
-        if "polyplus" not in legacy_mod.get("breaks", {}):
-            raise RuntimeError("The classic menu is no longer marked as conflicting with the full RyClient mod")
-        if "assets/ryclient/mainmenu/logo.svg" not in legacy.namelist():
-            raise RuntimeError("RyClient classic menu logo is missing")
-        if "ONECLIENT" in legacy.read("assets/ryclient/mainmenu/logo.svg").decode("utf-8").upper():
-            raise RuntimeError("Legacy menu logo still contains old branding")
-    finally:
-        legacy.close()
+    if oneclient is not None:
+        legacy = validate_jar(oneclient, "oneclient", "RyClient Classic Menu")
+        try:
+            legacy_mod = json.loads(legacy.read("fabric.mod.json"))
+            if "polyplus" not in legacy_mod.get("breaks", {}):
+                raise RuntimeError("The classic menu is no longer marked as conflicting with the full RyClient mod")
+            if "assets/ryclient/mainmenu/logo.svg" not in legacy.namelist():
+                raise RuntimeError("RyClient classic menu logo is missing")
+            if "ONECLIENT" in legacy.read("assets/ryclient/mainmenu/logo.svg").decode("utf-8").upper():
+                raise RuntimeError("Legacy menu logo still contains old branding")
+        finally:
+            legacy.close()
 
     tags = validate_jar(nametag, "polynametag", "RyClient NameTags")
     try:
@@ -125,7 +135,8 @@ def main() -> None:
     with zipfile.ZipFile(OUT, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         add_renamed(zf, polyplus, "default-mods", "RyClient")
         add_renamed(zf, nametag, "default-mods", "RyClient-NameTags")
-        add_renamed(zf, oneclient, "optional-alternative-menu", "RyClient-Classic-Menu")
+        if oneclient is not None:
+            add_renamed(zf, oneclient, "optional-alternative-menu", "RyClient-Classic-Menu")
         zf.write(README, "README.txt")
 
     # The launcher pulls this manifest from GitHub after the PR is merged.
@@ -138,7 +149,6 @@ def main() -> None:
     launcher_files = [
         ("RyClient.jar", polyplus, True, "RyClient full client"),
         ("RyClient-NameTags.jar", nametag, True, "RyClient NameTags"),
-        ("RyClient-Classic-Menu.jar", oneclient, False, "Optional classic menu"),
     ]
 
     asset_ref = os.environ.get("RYCLIENT_LAUNCHER_ASSET_REF", "main").strip()
@@ -146,10 +156,14 @@ def main() -> None:
         raise RuntimeError("RYCLIENT_LAUNCHER_ASSET_REF cannot be empty")
     asset_base = f"https://raw.githubusercontent.com/ReutMC/RyClient/{asset_ref}/launcher-assets"
 
+    if oneclient is not None:
+        launcher_files.append(("RyClient-Classic-Menu.jar", oneclient, False, "Optional classic menu"))
+
     mrpack_files = []
     for file_name, jar_path, enabled, display_name in launcher_files:
         destination = LAUNCHER_ASSETS / file_name
-        shutil.copy2(jar_path, destination)
+        if jar_path.resolve() != destination.resolve():
+            shutil.copy2(jar_path, destination)
         data = destination.read_bytes()
         mrpack_files.append({
             "path": f"mods/{file_name}",
