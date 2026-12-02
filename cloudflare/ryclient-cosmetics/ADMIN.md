@@ -65,27 +65,20 @@ $cosmetic
 
 Use the correct type/slot and archive format for each asset. Do not assume a cape archive is valid for a hat, emote, pet, or another model type.
 
-## 4. Find the player's UUID and grant the variant
+## 4. Grant the variant to a Minecraft account
 
-After the player has joined once using the RyClient game client with a verified Microsoft/Minecraft session, the Worker creates or updates their row in D1. In the D1 console, run:
-
-```sql
-SELECT uuid, username
-FROM players
-WHERE lower(username) = lower('YOUR_MINECRAFT_USERNAME');
-```
-
-Then grant the exact variant ID returned by step 3:
+The account must first join once using RyClient with a verified online Minecraft session. The Worker registers that username and its Mojang UUID automatically. Then the admin endpoint can look up the UUID by username:
 
 ```powershell
 $grant = Invoke-RestMethod -Method Post -Uri "$api/admin/grants" -Headers $headers -ContentType "application/json" -Body (@{
-  player_uuid = "PLAYER_UUID_FROM_D1"
-  username = "YOUR_MINECRAFT_USERNAME"
+  username = "YOUR_EXACT_MINECRAFT_USERNAME"
   variant_ids = @($cosmetic.variant_ids[0])
 } | ConvertTo-Json -Depth 5)
 
 $grant
 ```
+
+The response should contain `success: true` and the number of variants granted. A UUID may also be supplied as `player_uuid` when needed. The player name alone is not enough until that account has logged into RyClient at least once.
 
 The response should contain `success: true` and the number of variants granted. Restart the game or refresh cosmetics; the client reads ownership from `GET /cosmetics/player`.
 
