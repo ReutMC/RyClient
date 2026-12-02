@@ -2,18 +2,112 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import shutil
 import sys
 import zipfile
 from pathlib import Path
+import urllib.request
 
 CLIENT_MODS = Path(__file__).resolve().parent
 DIST = Path("dist")
 OUT = Path("ryclient-1.8.9.zip")
 README = CLIENT_MODS / "1.8.9" / "README.txt"
 LAUNCHER_ASSETS = CLIENT_MODS.parent / "launcher-assets"
+
+# Known-good Modrinth releases tested together for Minecraft 1.8.9 + Ornithe.
+# OSL embeds its individual modules (including osl-keybinds) as nested jars.
+MODRINTH_DEPENDENCIES = [
+    ("OneConfig", "qX0lsG8i", {"oneconfigv1", "oneconfig"}),
+    ("PolyCompose", "hexiUoUr", {"polycompose"}),
+    ("Fabric Language Kotlin", "SKW1BTL3", {"fabric-language-kotlin"}),
+    ("Pylon", "pnIcE2ML", {"pylon"}),
+    ("Ornithe Standard Libraries", "rbQO9s4r", {"osl-keybinds"}),
+]
+
+
+def mod_ids_from_jar_bytes(data: bytes, depth: int = 0) -> set[str]:
+    """Read mod ids and embedded module ids from a Fabric/Ornithe jar."""
+    if depth > 2:
+        return set()
+    ids: set[str] = set()
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as jar:
+            metadata_name = next(
+                (name for name in ("fabric.mod.json", "ornithe.mod.json") if name in jar.namelist()),
+                None,
+            )
+            if metadata_name is None:
+                return ids
+            metadata = json.loads(jar.read(metadata_name))
+            mod_id = metadata.get("id")
+            if isinstance(mod_id, str):
+                ids.add(mod_id)
+            for provided in metadata.get("provides", []):
+                if isinstance(provided, str):
+                    ids.add(provided)
+            for nested in metadata.get("jars", []):
+                nested_path = nested.get("file") if isinstance(nested, dict) else None
+                if isinstance(nested_path, str) and nested_path in jar.namelist():
+                    ids.update(mod_ids_from_jar_bytes(jar.read(nested_path), depth + 1))
+    except (OSError, zipfile.BadZipFile, json.JSONDecodeError, KeyError):
+        return ids
+    return ids
+
+
+def download_modrinth_dependency(label: str, version_id: str, expected_ids: set[str]) -> dict:
+    """Download a pinned Modrinth release and verify its published SHA-1."""
+    request = urllib.request.Request(
+        f"https://api.modrinth.com/v2/version/{version_id}",
+        headers={"User-Agent": "RyClient/1.0 (1.8.9 dependency packaging)"},
+    )
+    with urllib.request.urlopen(request, timeout=45) as response:
+        metadata = json.load(response)
+    if metadata.get("id") != version_id:
+        raise RuntimeError(f"{label}: Modrinth returned the wrong version id")
+    files = metadata.get("files") or []
+    candidates = [item for item in files if str(item.get("filename", "")).lower().endswith(".jar")]
+    if not candidates:
+        raise RuntimeError(f"{label}: Modrinth version {version_id} has no JAR file")
+    selected = next((item for item in candidates if item.get("primary")), candidates[0])
+    url = selected.get("url")
+    expected_sha1 = (selected.get("hashes") or {}).get("sha1")
+    expected_size = int(selected.get("size") or 0)
+    filename = Path(selected.get("filename") or "").name
+    if not url or not expected_sha1 or not filename:
+        raise RuntimeError(f"{label}: incomplete Modrinth file metadata")
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": "RyClient/1.0 (1.8.9 dependency packaging)"},
+    )
+    with urllib.request.urlopen(request, timeout=90) as response:
+        data = response.read()
+    actual_sha1 = hashlib.sha1(data).hexdigest()
+    if actual_sha1.lower() != expected_sha1.lower():
+        raise RuntimeError(f"{label}: SHA-1 mismatch for {filename}")
+    if expected_size and len(data) != expected_size:
+        raise RuntimeError(f"{label}: size mismatch for {filename}")
+    actual_ids = mod_ids_from_jar_bytes(data)
+    if not (actual_ids & expected_ids):
+        raise RuntimeError(
+            f"{label}: expected mod id(s) {sorted(expected_ids)}, found {sorted(actual_ids)}"
+        )
+    dependency_dir = DIST / "ryclient-dependencies-1.8.9"
+    dependency_dir.mkdir(parents=True, exist_ok=True)
+    destination = dependency_dir / filename
+    destination.write_bytes(data)
+    return {
+        "label": label,
+        "version": metadata.get("version_number", ""),
+        "filename": filename,
+        "path": destination,
+        "url": url,
+        "sha1": actual_sha1,
+        "size": len(data),
+        "mod_ids": sorted(actual_ids),
+    }
 
 
 def one_jar(folder: Path) -> Path:
@@ -147,12 +241,38 @@ def main() -> None:
     finally:
         full.close()
 
+    # Include every runtime dependency that Fabric Loader previously reported
+    # missing. Pin tested 1.8.9/Ornithe files rather than using "latest" builds.
+    dependencies = [
+        download_modrinth_dependency(label, version_id, expected_ids)
+        for label, version_id, expected_ids in MODRINTH_DEPENDENCIES
+    ]
+    discovered_ids = set().union(*(set(dep["mod_ids"]) for dep in dependencies))
+    required_ids = {
+        "oneconfigv1", "polycompose", "fabric-language-kotlin",
+        "pylon", "osl-keybinds",
+    }
+    missing_ids = required_ids - discovered_ids
+    if missing_ids:
+        raise RuntimeError(f"Launcher dependencies are incomplete; missing mod ids: {sorted(missing_ids)}")
+    print("Verified 1.8.9 dependency mods:")
+    for dependency in dependencies:
+        print(
+            f"  {dependency['label']} {dependency['version']}: "
+            f"{dependency['filename']} ({', '.join(dependency['mod_ids'])})"
+        )
+
     OUT.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(OUT, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         add_renamed(zf, polyplus, "default-mods", "RyClient")
         add_renamed(zf, nametag, "default-mods", "RyClient-NameTags")
         if oneclient is not None:
             add_renamed(zf, oneclient, "optional-alternative-menu", "RyClient-Classic-Menu")
+        for dependency in dependencies:
+            zf.write(
+                dependency["path"],
+                f"default-mods/{dependency['filename']}",
+            )
         zf.write(README, "README.txt")
 
     # The launcher pulls this manifest from GitHub after the PR is merged.
@@ -192,6 +312,17 @@ def main() -> None:
             "hidden": False,
             "type": "normal",
             "overrides": {"name": display_name, "authors": ["RyClient"]},
+        })
+
+    # Modrinth-hosted libraries are kept on their original CDN URLs. Each entry
+    # carries the exact SHA-1 and size published by Modrinth.
+    for dependency in dependencies:
+        mrpack_files.append({
+            "path": f"mods/{dependency['filename']}",
+            "hashes": {"sha1": dependency["sha1"]},
+            "downloads": [dependency["url"]],
+            "fileSize": dependency["size"],
+            "env": {"client": "required", "server": "unsupported"},
         })
 
     mrpack_manifest = {
