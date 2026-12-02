@@ -4,13 +4,15 @@ This directory holds the reproducible branding layer for the Minecraft mods that
 
 ## Build pipeline
 
-The GitHub Actions workflow `RyClient Minecraft Mods` checks out pinned upstream source revisions for:
+The GitHub Actions workflow `RyClient Minecraft 1.8.9 Mods` verifies the pinned RyClient JARs, resolves the exact runtime libraries, and assembles a dedicated Minecraft 1.8.9 (Ornithe) profile.
 
-- **Main Menu** — the optional classic Minecraft title screen, rebranded as RyClient Classic Menu.
-- **NameTags** — player/entity nametag renderer, rebranded as RyClient NameTags and using the RyClient cyan accent.
-- **Cosmetics** — the in-game cosmetics renderer, wardrobe, lobby and social features, rebranded as RyClient.
+The 1.8.9 pack includes:
+- **RyClient Cosmetics** — the in-game cosmetics renderer, wardrobe, lobby and social features, rebranded as RyClient.
+- **RyClient NameTags** — player/entity nametag renderer, rebranded as RyClient NameTags with the RyClient cyan accent.
+- **OneConfig, PolyCompose, Fabric Language Kotlin and Pylon** — pinned runtime libraries.
+- **OSL modules selected for Minecraft 1.8.9** — only the compatible module JARs and their transitive OSL dependencies are included. The universal OSL archive is intentionally excluded because it embeds multiple variants for different historical Minecraft versions.
 
-The workflow applies `branding/apply-branding.py`, runs each upstream Gradle `check` and `buildAndCollect` tasks, uploads per-mod JAR artifacts, and packages them together as `ryclient-in-game-mods.zip`. It also extracts and verifies the Minecraft 1.8.9 Ornithe JAR from each mod build and creates a dedicated `ryclient-1.8.9.zip`.
+The classic standalone title-screen menu is built separately but is not included in the full 1.8.9 profile because its mod metadata declares a conflict with the full RyClient mod.
 
 ## Compatibility and licensing
 
@@ -20,6 +22,6 @@ The source projects are pinned to immutable upstream commits and retain their or
 
 ## Current integration boundary
 
-The dedicated 1.8.9 ZIP contains a `default-mods` folder with the RyClient client and NameTags, plus an `optional-alternative-menu` folder for the separate classic title-screen mod. The classic menu conflicts with the full client mod and must not be installed beside it. The package is a manually installable profile; it does **not** yet replace the launcher's default mod bundle or publish a stable release.
+The dedicated 1.8.9 ZIP contains every required JAR under `default-mods/` and a README. Copy every JAR from that folder into the instance's `mods` folder. The same profile is also published as a generated MRPack through the launcher's metadata. The PR is still unmerged; the launcher metadata points to this development branch until the change is merged or redirected.
 
 The in-game Cosmetics mod still uses its existing online-service integration for social and multiplayer sync. The RyClient Cloudflare Cosmetics Worker is a separate service and has not yet replaced every game-side cosmetics API call. Do not point the whole PolyPlus API client at the Worker: login, friends, parties and voice use a different protocol.
