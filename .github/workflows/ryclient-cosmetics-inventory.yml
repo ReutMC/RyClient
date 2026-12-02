@@ -1,0 +1,145 @@
+name: RyClient official cosmetics inventory
+
+on:
+  push:
+    branches:
+      - feat/ryclient-in-game-branding
+    paths:
+      - ".github/workflows/ryclient-cosmetics-inventory.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch the public OneClient cosmetics and store catalogues
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import time
+          import urllib.error
+          import urllib.request
+          from pathlib import Path
+
+          BASE = "https://plus.polyfrost.org"
+          HEADERS = {
+              "Accept": "application/json",
+              "User-Agent": "RyClient-Cosmetics-Migration/1.0",
+          }
+
+          def get_json(path):
+              request = urllib.request.Request(BASE + path, headers=HEADERS)
+              last_error = None
+              for attempt in range(4):
+                  try:
+                      with urllib.request.urlopen(request, timeout=45) as response:
+                          return json.load(response)
+                  except Exception as error:
+                      last_error = error
+                      if attempt < 3:
+                          time.sleep(2 ** attempt)
+              raise RuntimeError(f"GET {path} failed: {last_error}")
+
+          # Search every store page, not just the homepage's featured products.
+          products = []
+          page = 1
+          total_pages = 1
+          while page <= total_pages:
+              payload = get_json(f"/cosmetics/search?page={page}&nb=100&sort=newest")
+              products.extend(payload.get("results") or [])
+              pagination = payload.get("pagination") or {}
+              total_pages = int(pagination.get("total_pages", pagination.get("totalPages", page)))
+              if not payload.get("results"):
+                  break
+              page += 1
+              if page > 100:
+                  raise RuntimeError("Unexpectedly large store catalogue; stopping at 100 pages")
+
+          client_catalog = get_json("/cosmetics")
+          groups = client_catalog.get("cosmetics") or client_catalog.get("contents") or []
+
+          def final_price(item):
+              sale = item.get("sale") or {}
+              price = sale.get("price")
+              if price is None:
+                  price = item.get("base_price")
+              return None if price is None else float(price)
+
+          purchased_names = {"spirit fox", "light wings", "ufo pet"}
+          selected = []
+          for item in products:
+              name = str(item.get("name") or "").strip()
+              folded = name.casefold()
+              price = final_price(item)
+              is_free = price is not None and price <= 0
+              is_purchased = folded in purchased_names
+              if is_free or is_purchased:
+                  selected.append({
+                      "id": item.get("id"),
+                      "name": name,
+                      "type": item.get("type"),
+                      "base_price": item.get("base_price"),
+                      "sale": item.get("sale"),
+                      "final_price": price,
+                      "store_product_id": item.get("store_product_id"),
+                      "tags": item.get("tags") or {},
+                      "asset_id": item.get("asset_id"),
+                      "cover_asset_id": item.get("cover_asset_id"),
+                      "preview_url": item.get("preview_url"),
+                      "is_free": is_free,
+                      "is_user_purchased": is_purchased,
+                  })
+
+          views = {}
+          for item in selected:
+              cosmetic_id = item.get("id")
+              if cosmetic_id is not None:
+                  views[str(cosmetic_id)] = get_json(f"/cosmetics/view/{int(cosmetic_id)}")
+
+          by_id = {str(group.get("id")): group for group in groups if group.get("id") is not None}
+          for item in selected:
+              item["client_catalog"] = by_id.get(str(item.get("id")))
+              item["store_view"] = views.get(str(item.get("id")))
+
+          missing = sorted(name for name in purchased_names
+                           if not any(item["name"].casefold() == name for item in selected))
+          output = Path("upstream-cosmetics")
+          output.mkdir(exist_ok=True)
+          (output / "store-search.json").write_text(json.dumps({
+              "pagination": {"pages": total_pages, "products": len(products)},
+              "products": products,
+          }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          (output / "client-catalog.json").write_text(
+              json.dumps(client_catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          (output / "selected-cosmetics.json").write_text(
+              json.dumps(selected, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+          summary = {
+              "store_products": len(products),
+              "client_cosmetic_groups": len(groups),
+              "selected_items": len(selected),
+              "free_items": sum(item["is_free"] for item in selected),
+              "purchased_matches": [item["name"] for item in selected if item["is_user_purchased"]],
+              "purchased_names_not_found": missing,
+              "items": [{
+                  "id": item["id"], "name": item["name"], "type": item["type"],
+                  "final_price": item["final_price"],
+                  "variant_ids": [v.get("id") for v in (item.get("client_catalog") or {}).get("variants", [])],
+                  "asset_urls": [v.get("url") for v in (item.get("client_catalog") or {}).get("variants", [])],
+              } for item in selected],
+          }
+          print("RYCLIENT_UPSTREAM_COSMETICS_SUMMARY=" + json.dumps(summary, ensure_ascii=False))
+          if missing:
+              raise RuntimeError("Could not find these requested purchased cosmetics: " + ", ".join(missing))
+          PY
+
+      - name: Upload official catalogue snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: ryclient-upstream-cosmetics
+          path: upstream-cosmetics/*.json
+          if-no-files-found: error
+          retention-days: 7
