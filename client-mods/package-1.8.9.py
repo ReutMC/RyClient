@@ -23,6 +23,16 @@ def one_jar(folder: Path) -> Path:
     return jars[0]
 
 
+def one_jar_or_verified_cache(folder: Path, cached: Path) -> Path:
+    # CI can package the last verified JARs when an upstream Gradle plugin
+    # repository is unavailable. validate_jar() below still checks each cache.
+    if folder.is_dir():
+        return one_jar(folder)
+    if cached.is_file():
+        return cached
+    raise RuntimeError(f"Missing build output {folder} and verified cached JAR {cached}")
+
+
 def metadata(jar_path: Path) -> tuple[zipfile.ZipFile, dict]:
     jar = zipfile.ZipFile(jar_path)
     try:
@@ -63,14 +73,20 @@ def main() -> None:
     # a plugin version that is no longer resolvable. Reuse the already-verified,
     # branded JAR committed in launcher-assets instead of blocking the full client.
     classic_build = DIST / "ryclient-oneclient-1.8.9"
-    classic_jar = (
-        one_jar(classic_build)
-        if classic_build.exists()
-        else LAUNCHER_ASSETS / "RyClient-Classic-Menu.jar"
+    classic_cached = LAUNCHER_ASSETS / "RyClient-Classic-Menu.jar"
+    oneclient = (
+        one_jar_or_verified_cache(classic_build, classic_cached)
+        if classic_build.is_dir() or classic_cached.is_file()
+        else None
     )
-    oneclient = classic_jar if classic_jar.is_file() else None
-    nametag = one_jar(DIST / "ryclient-polynametag-1.8.9")
-    polyplus = one_jar(DIST / "ryclient-polyplus-1.8.9")
+    nametag = one_jar_or_verified_cache(
+        DIST / "ryclient-polynametag-1.8.9",
+        LAUNCHER_ASSETS / "RyClient-NameTags.jar",
+    )
+    polyplus = one_jar_or_verified_cache(
+        DIST / "ryclient-polyplus-1.8.9",
+        LAUNCHER_ASSETS / "RyClient.jar",
+    )
 
     if oneclient is not None:
         legacy = validate_jar(oneclient, "oneclient", "RyClient Classic Menu")
